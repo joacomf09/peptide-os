@@ -1,0 +1,80 @@
+// views/ajustes.js — respaldo, import, defaults editables, versión/actualización, instalación.
+import { DEFAULTS, JERINGAS } from '../engine.js';
+import { crearEvento, fechaLocal } from '../events.js';
+import { estadoRespaldo } from '../agenda.js';
+import { esc, numInput, fechaHora, compartirArchivo, formObj } from '../ui.js';
+import { aNumero } from '../calc.js';
+
+const val = (S, k) => (k in S.settings ? S.settings[k] : DEFAULTS[k]?.value);
+const src = (S, k) => (k in S.settings ? 'tu ajuste' : `default (${DEFAULTS[k]?.src})`);
+
+export function render(ctx) {
+  const { S, hoy } = ctx;
+  const r = estadoRespaldo(S, hoy);
+  const rot = { sc: S.settings.rotacionDias?.sc ?? DEFAULTS.rotacionDias.sc.value, nasal: S.settings.rotacionDias?.nasal ?? DEFAULTS.rotacionDias.nasal.value };
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone;
+  return `<h1>AJUSTES</h1>
+    <section class="card blk"><h3>RESPALDO</h3>
+      <p>${r.dias == null ? '<span class="err">Nunca respaldaste.</span>' : `Último: ${fechaHora(r.ts)} (hace ${r.dias} d).`}</p>
+      <p class="hint">Si borrás el ícono de la pantalla de inicio o Safari purga los datos, se pierde todo lo que no exportaste. En iPhone: Compartir → Guardar en Archivos → iCloud Drive.</p>
+      <div class="acts">
+        <button class="btn" data-a="respaldar">Exportar eventos (.json)</button>
+        <button class="btn ghost" data-a="aj-export-estado">Exportar estado legible</button>
+        <label class="btn ghost file">Importar…<input type="file" accept="application/json,.json" data-change="ev-import" hidden></label>
+      </div>
+      <p class="hint">El import suma lo nuevo (deduplica por id): importar dos veces el mismo archivo no duplica nada. Sirve también para cargar los archivos del repo privado de datos.</p>
+      <p class="hint">Almacenamiento persistente: ${ctx.persistente ? '✓ concedido' : 'no concedido (Safari puede purgar)'}</p>
+    </section>
+    <section class="card blk"><h3>PARÁMETROS</h3>
+      <form class="form" id="aj-form">
+        <div class="grid2">
+          <label>Rotación SC (días)${numInput('rot_sc', rot.sc)}<span class="hint">${S.settings.rotacionDias ? 'tu ajuste' : 'default conservador'}</span></label>
+          <label>Rotación nasal (días)${numInput('rot_nasal', rot.nasal)}</label>
+        </div>
+        <div class="grid2">
+          <label>Validez post-reconstitución (días)${numInput('validez', val(S, 'validezPostReconstitucionDias'))}<span class="hint">${src(S, 'validezPostReconstitucionDias')}</span></label>
+          <label>Aviso de vencimiento (días antes)${numInput('venc', val(S, 'alertaVencimientoDias'))}</label>
+        </div>
+        <div class="grid2">
+          <label>Aviso de stock (semanas)${numInput('stock', val(S, 'alertaStockSemanas'))}</label>
+          <label>Jeringa por defecto<select name="jer">${Object.entries(JERINGAS).map(([k, j]) => `<option value="${k}" ${val(S, 'jeringaDefault') === k ? 'selected' : ''}>${j.label}</option>`).join('')}</select></label>
+        </div>
+        <button class="btn" data-a="aj-guardar">Guardar parámetros</button>
+      </form>
+    </section>
+    <section class="card blk"><h3>VERSIÓN</h3>
+      <p class="mono">Corriendo v${esc(ctx.version)}${ctx.publicada && ctx.publicada !== ctx.version ? ` · publicada v${esc(ctx.publicada)}` : ''}</p>
+      <div class="acts"><button class="btn ghost" data-a="aj-buscar">Buscar actualización</button><a class="btn ghost" href="tests.html" target="_blank" rel="noopener">Tests</a><a class="btn ghost" href="#eventos">Log de eventos</a></div>
+    </section>
+    <section class="card blk"><h3>INSTALAR</h3>
+      ${standalone ? '<p>✓ Abierta como app.</p>' : `<p><b>iPhone:</b> en Safari, Compartir → "Agregar a inicio". <b>Compu:</b> en Chrome, el ícono de instalar en la barra de direcciones (o usala como página).</p>`}
+      <p class="hint">Cada dispositivo tiene sus propios datos. Para pasar datos entre la compu y el iPhone: exportá en uno e importá en el otro.</p>
+    </section>`;
+}
+
+export const acciones = {
+  async 'aj-guardar'(el, ctx) {
+    const o = formObj(el.closest('form'));
+    const n = (x, k, min = 0) => { const v = aNumero(x); if (!(v >= min)) throw new Error(`${k}: número inválido`); return v; };
+    const evs = [
+      crearEvento('SETTINGS', { clave: 'rotacionDias', valor: { sc: n(o.rot_sc, 'rotación SC'), nasal: n(o.rot_nasal, 'rotación nasal') } }),
+      crearEvento('SETTINGS', { clave: 'validezPostReconstitucionDias', valor: n(o.validez, 'validez', 1) }),
+      crearEvento('SETTINGS', { clave: 'alertaVencimientoDias', valor: n(o.venc, 'aviso vencimiento') }),
+      crearEvento('SETTINGS', { clave: 'alertaStockSemanas', valor: n(o.stock, 'aviso stock') }),
+      crearEvento('SETTINGS', { clave: 'jeringaDefault', valor: o.jer }),
+    ];
+    await ctx.emit(...evs);
+    ctx.toast('Parámetros guardados');
+  },
+  'aj-buscar'(el, ctx) { ctx.buscarActualizacion(); },
+  async 'aj-export-estado'(el, ctx) {
+    const S = ctx.S;
+    const estado = {
+      app: 'peptide-os', tipo: 'estado-derivado', nota: 'Solo lectura humana. La fuente de verdad es el export de eventos.',
+      exportedAt: new Date().toISOString(), appVersion: ctx.version,
+      compuestos: Object.values(S.compuestos), protocolos: Object.values(S.protocolos), ciclos: Object.values(S.ciclos),
+      viales: Object.values(S.viales).map(({ eventIds, ...v }) => v), dosis: Object.values(S.dosis), settings: S.settings,
+    };
+    await compartirArchivo(`peptide-os-state-${fechaLocal().replace(/-/g, '')}.json`, JSON.stringify(estado, null, 1), 'application/json');
+  },
+};

@@ -1,0 +1,11 @@
+# Nunca subir datos del usuario: exports, labs, fotos.
+*.json
+!version.json
+!package.json
+*.ics
+*.jpg
+*.jpeg
+*.png
+!icon-*.png
+*.heic
+.DS_Store

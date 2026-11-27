@@ -1,0 +1,157 @@
+// plan.js — lógica pura de ciclos ON/pausa, alertas y resúmenes (sin DOM).
+// La app NO inventa duraciones: usa el `plan` que el usuario cargó en la ficha del
+// compuesto y que quedó congelado en el CYCLE_START.
+//
+// Convenciones de fecha (todas 'YYYY-MM-DD' locales):
+//  - Día 1 del ON = fecha del CYCLE_START.
+//  - La pausa arranca el día start + (onDiasMax ?? onDias), salvo CYCLE_END antes:
+//    en ese caso la pausa arranca la fecha del CYCLE_END.
+//  - Con onDiasMax > onDias, entre ambos hay una "ventana": se puede pasar a pausa.
+
+import { sumarDias } from './events.js';
+import { DEFAULTS } from './engine.js';
+
+export function diasEntre(a, b) {
+  const t = (s) => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((t(b) - t(a)) / 86400000);
+}
+
+export function ciclosDe(S, compoundId) {
+  return Object.values(S.ciclos)
+    .filter((c) => c.compoundIds.includes(compoundId) && c.tipo === 'on')
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.eventId || '').localeCompare(b.eventId || ''));
+}
+
+// Fechas clave de un ciclo según su plan congelado.
+export function fechasCiclo(c) {
+  const plan = c.plan;
+  if (!plan) return { inicio: c.fecha, inicioPausa: c.fin || null, finPausa: null, ventanaDesde: null };
+  const maxOn = plan.onDiasMax ?? plan.onDias;
+  const pausaAuto = sumarDias(c.fecha, maxOn);
+  const inicioPausa = c.fin && c.fin < pausaAuto ? c.fin : pausaAuto;
+  return {
+    inicio: c.fecha,
+    ventanaDesde: plan.onDiasMax != null && plan.onDiasMax > plan.onDias ? sumarDias(c.fecha, plan.onDias) : null,
+    inicioPausa,
+    finPausa: sumarDias(inicioPausa, plan.pausaDias), // primer día sin pausa
+  };
+}
+
+export function estadoCiclo(S, compoundId, hoy) {
+  const lista = ciclosDe(S, compoundId);
+  const c = lista[lista.length - 1];
+  if (!c) return { fase: 'sin_ciclo' };
+  const f = fechasCiclo(c);
+  const base = { ciclo: c, ...f, plan: c.plan };
+  if (hoy < c.fecha) return { ...base, fase: 'futuro', empiezaEn: diasEntre(hoy, c.fecha) };
+  if (!c.plan) {
+    if (c.fin && hoy >= c.fin) return { ...base, fase: 'cerrado' };
+    return { ...base, fase: 'on', dia: diasEntre(c.fecha, hoy) + 1, sinPlan: true };
+  }
+  if (hoy < f.inicioPausa) {
+    const dia = diasEntre(c.fecha, hoy) + 1;
+    return {
+      ...base, fase: 'on', dia,
+      minDias: c.plan.onDias, maxDias: c.plan.onDiasMax ?? c.plan.onDias,
+      restantes: diasEntre(hoy, f.inicioPausa),
+      enVentana: f.ventanaDesde != null && hoy >= f.ventanaDesde,
+    };
+  }
+  if (hoy < f.finPausa) {
+    return { ...base, fase: 'pausa', diaPausa: diasEntre(f.inicioPausa, hoy) + 1, pausaDias: c.plan.pausaDias, restantes: diasEntre(hoy, f.finPausa) };
+  }
+  return { ...base, fase: 'pausa_terminada', desde: f.finPausa, diasDesde: diasEntre(f.finPausa, hoy) };
+}
+
+export function vialesUsables(S, compoundId, fecha) {
+  return Object.values(S.viales).filter((v) =>
+    v.compoundId === compoundId && v.estado === 'en_uso' && !(v.stock?.ok && v.stock.value.mL <= 0) && (!v.fechaDescarte || v.fechaDescarte > fecha));
+}
+
+const nombreDe = (S, id) => S.compuestos[id]?.nombre ?? '?';
+
+// Alertas para la vista Hoy / la ficha. nivel: info | ambar | rojo
+export function alertas(S, hoy, { umbralVencDias = DEFAULTS.alertaVencimientoDias.value } = {}) {
+  const out = [];
+  const manana = sumarDias(hoy, 1);
+  for (const comp of Object.values(S.compuestos)) {
+    const id = comp.compoundId, n = comp.nombre;
+    const e = estadoCiclo(S, id, hoy);
+    const sinVialManana = vialesUsables(S, id, manana).length === 0;
+    if (e.fase === 'on') {
+      if (vialesUsables(S, id, hoy).length === 0) out.push({ nivel: 'rojo', tipo: 'sin_vial', compoundId: id, texto: `${n}: ciclo en curso sin vial en uso válido` });
+      if (!e.sinPlan && e.restantes === 1) out.push({ nivel: 'ambar', tipo: 'pausa_manana', compoundId: id, texto: `${n}: mañana empieza la pausa de ${e.plan.pausaDias} días (hoy es el día ${e.dia} de ${e.maxDias})` });
+      else if (e.enVentana) out.push({ nivel: 'info', tipo: 'ventana_pausa', compoundId: id, texto: `${n}: día ${e.dia}, ya cumpliste el mínimo de ${e.minDias}. Podés pasar a pausa cuando quieras (máx. ${e.maxDias})` });
+    }
+    if (e.fase === 'pausa' && e.restantes === 1) {
+      out.push({ nivel: 'ambar', tipo: 'fin_pausa_manana', compoundId: id, texto: `${n}: mañana termina la pausa.${sinVialManana ? ' Esta noche prepará el vial.' : ''}` });
+    }
+    if (e.fase === 'futuro' && e.empiezaEn === 1 && sinVialManana) {
+      out.push({ nivel: 'ambar', tipo: 'preparar_vial', compoundId: id, texto: `${n}: arranca mañana. Esta noche prepará el vial.` });
+    }
+    if (e.fase === 'pausa_terminada' && e.diasDesde <= 30) {
+      out.push({ nivel: 'info', tipo: 'pausa_terminada', compoundId: id, accion: 'empezar', texto: `${n}: terminó la pausa de ${e.plan.pausaDias} días. ¿Empezamos de nuevo?` });
+    }
+  }
+  for (const v of Object.values(S.viales)) {
+    const n = nombreDe(S, v.compoundId);
+    if (v.estado === 'en_uso') {
+      if (v.fechaDescarte && v.fechaDescarte <= hoy) out.push({ nivel: 'rojo', tipo: 'vial_vencido', vialId: v.vialId, compoundId: v.compoundId, texto: `Vial de ${n} pasó su fecha de descarte (${v.fechaDescarte})` });
+      else if (v.fechaDescarte && diasEntre(hoy, v.fechaDescarte) <= umbralVencDias) out.push({ nivel: 'ambar', tipo: 'vial_por_vencer', vialId: v.vialId, compoundId: v.compoundId, texto: `Vial de ${n} se descarta el ${v.fechaDescarte}` });
+      if (v.stock?.ok && v.stock.value.sobregiro) out.push({ nivel: 'rojo', tipo: 'sobregiro', vialId: v.vialId, compoundId: v.compoundId, texto: `Vial de ${n}: registraste más volumen del que tenía. Revisá las dosis o corregí el vial` });
+      else if (v.stock?.ok && v.stock.value.fraccion < 0.15) out.push({ nivel: 'ambar', tipo: 'poco_stock', vialId: v.vialId, compoundId: v.compoundId, texto: `Vial de ${n}: queda ${Math.round(v.stock.value.fraccion * 100)} %` });
+    }
+    if (v.estado === 'sellado' && v.vencimiento && v.vencimiento <= hoy) out.push({ nivel: 'ambar', tipo: 'sellado_vencido', vialId: v.vialId, compoundId: v.compoundId, texto: `Vial sellado de ${n} vencido (${v.vencimiento})` });
+  }
+  const orden = { rojo: 0, ambar: 1, info: 2 };
+  return out.sort((a, b) => orden[a.nivel] - orden[b.nivel]);
+}
+
+export function resumenAnual(S, compoundId, year) {
+  const y = String(year);
+  const ciclos = ciclosDe(S, compoundId).filter((c) => c.fecha.startsWith(y)).length;
+  const dosis = Object.values(S.dosis).filter((d) => d.compoundId === compoundId && !d.anulada && d.ts.startsWith(y));
+  return { ciclos, dosis: dosis.length, mcgTotal: dosis.reduce((a, d) => a + d.mcgEfectivo, 0) };
+}
+
+export function ultimaReconstitucion(S, compoundId) {
+  return Object.values(S.viales)
+    .filter((v) => v.compoundId === compoundId && v.fechaReconst)
+    .sort((a, b) => b.fechaReconst.localeCompare(a.fechaReconst))[0] || null;
+}
+
+// ── Calendario iOS (.ics) ───────────────────────────────────
+// Una PWA en iPhone no puede programar notificaciones locales. El Calendario sí:
+// se generan eventos con alarma para los hitos del ciclo.
+const icsEsc = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+const icsLocal = (fecha, hhmm) => `${fecha.replace(/-/g, '')}T${hhmm.replace(':', '')}00`;
+
+export function hitosCiclo(compuesto, ciclo) {
+  const f = fechasCiclo(ciclo);
+  const n = compuesto.nombre;
+  const plan = ciclo.plan;
+  if (!plan) return [];
+  const h = [];
+  if (f.ventanaDesde) h.push({ fecha: f.ventanaDesde, hora: '09:00', titulo: `${n}: mínimo ON cumplido (${plan.onDias} días)`, texto: `Podés pasar a pausa. Máximo ${plan.onDiasMax} días.` });
+  if (plan.pausaDias > 0) {
+    h.push({ fecha: sumarDias(f.inicioPausa, -1), hora: '20:00', titulo: `${n}: mañana empieza la pausa`, texto: `Pausa de ${plan.pausaDias} días, hasta el ${sumarDias(f.finPausa, -1)}.` });
+    h.push({ fecha: sumarDias(f.finPausa, -1), hora: '20:00', titulo: `${n}: mañana termina la pausa`, texto: 'Si vas a retomar, prepará el vial esta noche.' });
+  }
+  h.push({ fecha: f.finPausa, hora: '09:00', titulo: `${n}: terminó la pausa`, texto: '¿Empezamos de nuevo? Abrí PEPTIDE OS y tocá "Empiezo hoy".' });
+  return h;
+}
+
+export function icsCiclo(compuesto, ciclo, now = new Date()) {
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PEPTIDE OS//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  hitosCiclo(compuesto, ciclo).forEach((h, i) => {
+    lines.push('BEGIN:VEVENT',
+      `UID:${ciclo.cycleId}-${i}@peptide-os`, `DTSTAMP:${stamp}`,
+      `DTSTART:${icsLocal(h.fecha, h.hora)}`, `DURATION:PT15M`,
+      `SUMMARY:${icsEsc(h.titulo)}`, `DESCRIPTION:${icsEsc(h.texto)}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(h.titulo)}`, 'TRIGGER:PT0M', 'END:VALARM',
+      'END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n') + '\r\n';
+}
