@@ -185,7 +185,7 @@ export function crearEvento(type, payload, { ts, now = new Date() } = {}) {
 export function normalizarFicha(f = {}) {
   const n = (x) => (x === '' || x == null ? null : aNumero(x));
   const plan = f.plan && (f.plan.onDias !== '' && f.plan.onDias != null)
-    ? { onDias: n(f.plan.onDias), onDiasMax: n(f.plan.onDiasMax), pausaDias: n(f.plan.pausaDias) ?? 0 }
+    ? { onDias: n(f.plan.onDias), onDiasMax: n(f.plan.onDiasMax), pausaDias: n(f.plan.pausaDias) ?? 0, repetir: f.plan.repetir !== false }
     : null;
   return {
     plan,
@@ -343,5 +343,13 @@ export function pausarCiclo(ciclo, hoy) {
     id = st.payload.cycleId;
   }
   evs.push(crearEvento('CYCLE_END', { cycleId: id, fecha: hoy, motivo: 'pausa adelantada' }));
+  return evs;
+}
+
+// ⏹ Detener: si está en ON, cierra el ciclo hoy; el compuesto pasa a 'detenido' y no se reinicia.
+export function detenerCompuesto(compoundId, estado, hoy) {
+  const evs = [];
+  if (estado?.fase === 'on' && estado.ciclo && estado.plan) evs.push(...pausarCiclo(estado.ciclo, hoy));
+  evs.push(crearEvento('COMPOUND_UPDATE', { compoundId, estado: 'detenido' }));
   return evs;
 }

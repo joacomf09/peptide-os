@@ -68,6 +68,7 @@ export const ESTADOS_COMPUESTO = {
   activo:    { label: 'ACTIVO',    tono: 'green' },
   pendiente: { label: 'PENDIENTE', tono: 'yellow' }, // pedido o listo, sin empezar
   freezer:   { label: 'FREEZER',   tono: 'blue' },
+  detenido:  { label: 'DETENIDO',  tono: 'red' },    // ⏹: terminó y no se reinicia hasta ▶
   archivado: { label: 'ARCHIVADO', tono: 'muted' },
 };
 

@@ -22,7 +22,7 @@ export function faseInfo(e) {
   }
 }
 
-const planTxt = (p) => p ? `ON ${p.onDias}${p.onDiasMax && p.onDiasMax !== p.onDias ? `–${p.onDiasMax}` : ''} días → pausa ${p.pausaDias} días` : 'sin plan cargado';
+const planTxt = (p) => p ? `ON ${p.onDias}${p.onDiasMax && p.onDiasMax !== p.onDias ? `–${p.onDiasMax}` : ''} días → pausa ${p.pausaDias} días${p.repetir === false ? ' · sin repetición' : ''}` : 'sin plan cargado';
 
 export function avisosHtml(lista) {
   if (!lista.length) return '';
@@ -34,7 +34,7 @@ export function avisosHtml(lista) {
     </div>`).join('')}</section>`;
 }
 
-const FILTROS = { todos: 'TODOS', activo: 'ACTIVOS', pendiente: 'PENDIENTES', freezer: 'FREEZER', archivado: 'ARCHIVO' };
+const FILTROS = { todos: 'TODOS', activo: 'ACTIVOS', pendiente: 'PENDIENTES', detenido: 'DETENIDOS', freezer: 'FREEZER', archivado: 'ARCHIVO' };
 
 export function protoTxt(S, c, hoy) {
   const pr = protocoloVigente(S, c.compoundId, hoy);
@@ -49,7 +49,7 @@ export function render(ctx) {
   if (id) return ficha(ctx, id);
   const { S, hoy } = ctx;
   const filtro = ctx._filtroComp || 'todos';
-  const orden = { activo: 0, pendiente: 1, freezer: 2, archivado: 3 };
+  const orden = { activo: 0, pendiente: 1, detenido: 2, freezer: 3, archivado: 4 };
   const todos = Object.values(S.compuestos);
   const comps = todos.filter((c) => filtro === 'todos' ? c.estado !== 'archivado' : c.estado === filtro)
     .sort((a, b) => orden[a.estado] - orden[b.estado] || a.nombre.localeCompare(b.nombre));
@@ -107,6 +107,7 @@ function formCompuesto(c, accion, S) {
         <label>ON máx. (días)${numInput('plan_onDiasMax', p.onDiasMax ?? '', 'placeholder="opcional"')}</label>
         <label>Pausa (días)${numInput('plan_pausaDias', p.pausaDias ?? '')}</label>
       </div>
+      <label class="chk"><input type="checkbox" name="plan_repetir" value="1" ${p.repetir === false ? '' : 'checked'}>Repetir: al terminar la pausa arranca solo otro ciclo</label>
       <p class="hint">Si ON mín. y máx. son distintos, la app te avisa cuando cumplís el mínimo y pasa a pausa sola en el máximo.</p>
     </fieldset>
     <label>Reconstitución (tu procedimiento)<textarea name="reconstitucion" rows="3">${esc(f.reconstitucion)}</textarea></label>
@@ -128,7 +129,7 @@ function leerForm(form) {
     estado: o.estado || 'activo',
     tags: (o.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
     ficha: normalizarFicha({
-      plan: { onDias: o.plan_onDias, onDiasMax: o.plan_onDiasMax, pausaDias: o.plan_pausaDias },
+      plan: { onDias: o.plan_onDias, onDiasMax: o.plan_onDiasMax, pausaDias: o.plan_pausaDias, repetir: o.plan_repetir === '1' },
       reconstitucion: o.reconstitucion, precaucionesReconst: o.precaucionesReconst, precaucionesUso: o.precaucionesUso,
       sitiosHabituales: sitios, fuente: o.fuente, alertas: o.alertas,
       noCombinarCon: o.noCombinarCon ? [].concat(o.noCombinarCon) : [],

@@ -1,6 +1,6 @@
 // app.js — arranque, router de vistas, despacho de acciones, actualización y respaldo.
 // Sin lógica de dominio. APP_VERSION = lo que está corriendo; version.json = lo publicado.
-export const APP_VERSION = '0.2.1';
+export const APP_VERSION = '0.2.2';
 
 import * as storage from './storage.js';
 import { replay } from './reducer.js';

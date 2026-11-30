@@ -258,3 +258,4 @@ input.w3 { width: 56px !important; }
 .dose-row { grid-template-columns: 46px 12px 1fr auto; }
 .dose-row .d-ok { display: block; }
 @media (max-width: 420px) { .dose-row { grid-template-columns: 40px 10px 1fr auto; } }
+.pp.stop { border-color: var(--red); background: rgba(255, 77, 109, .1); color: var(--red); margin-left: 8px; }

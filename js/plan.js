@@ -46,7 +46,7 @@ export function inicioEstimado(S, compoundId) {
 // Ciclo vigente en `hoy`, con dos reglas automáticas (v0.2.1):
 //  1. Sin ciclos registrados pero con plan, estado activo y protocolo → ciclo virtual desde
 //     inicioEstimado (marcado `virtual` + `estimado`).
-//  2. Rollover: si la pausa terminó y el compuesto sigue activo, arranca solo un nuevo ON el día
+//  2. Rollover: si la pausa terminó, el compuesto sigue activo y su plan se repite, arranca solo un nuevo ON el día
 //     siguiente a la pausa, y así sucesivamente (ciclos virtuales con `auto`).
 //  Pausar / retomar / corregir inicio materializan eventos reales (ver acciones de Hoy).
 export function cicloVigente(S, compoundId, hoy) {
@@ -57,11 +57,13 @@ export function cicloVigente(S, compoundId, hoy) {
     const futuro = lista.find((x) => x.fecha > hoy);
     if (futuro) return futuro;
     const desde = inicioEstimado(S, compoundId);
-    if (comp?.estado === 'activo' && comp?.ficha?.plan && desde && desde <= hoy) {
+    if ((comp?.estado === 'activo' || comp?.estado === 'pendiente') && comp?.ficha?.plan && desde) {
       c = { cycleId: `virtual-${compoundId}-${desde}`, compoundIds: [compoundId], tipo: 'on', fecha: desde, plan: comp.ficha.plan, fin: null, virtual: true, estimado: true };
+      if (desde > hoy) return c; // arranque futuro según el protocolo
     } else return null;
   }
-  if (comp?.estado !== 'activo' || !c.plan) return c;
+  // Rollover solo para compuestos activos cuyo plan se repite (plan.repetir !== false).
+  if (comp?.estado !== 'activo' || !c.plan || c.plan.repetir === false) return c;
   const total = (c.plan.onDiasMax ?? c.plan.onDias) + c.plan.pausaDias;
   if (!(total > 0)) return c;
   let guard = 0;

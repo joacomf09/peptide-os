@@ -45,7 +45,7 @@ export function render(ctx) {
     ['SELLADOS', Object.values(S.viales).filter((v) => v.estado === 'sellado').length, 'text'],
   ];
 
-  const orden = { activo: 0, pendiente: 1, freezer: 2, archivado: 3 };
+  const orden = { activo: 0, pendiente: 1, detenido: 2, freezer: 3, archivado: 4 };
   const lista = [...comps].sort((a, b) => orden[a.estado] - orden[b.estado] || a.nombre.localeCompare(b.nombre));
 
   const timeline = lista.filter((c) => c.estado !== 'archivado').map((c) => {

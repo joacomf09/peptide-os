@@ -124,3 +124,37 @@ test('plan · resumen anual', () => {
   eq(P.resumenAnual(S(), cid, 2026).ciclos, 1);
   eq(P.resumenAnual(S(), cid, 2025).ciclos, 0);
 });
+
+test('plan · plan sin repetición: termina y no vuelve a arrancar', () => {
+  const log = []; let seq = 0;
+  const push = (...evs) => { for (const e of evs) log.push({ ...e, seq: ++seq }); };
+  const S = () => replay(log);
+  const comp = E.definirCompuesto({ nombre: 'Una vez', via: 'sc', color: '#123456', ficha: { plan: { onDias: 10, pausaDias: 0, repetir: false } } });
+  push(comp);
+  const cid = comp.payload.compoundId;
+  eq(S().compuestos[cid].ficha.plan.repetir, false);
+  push(E.iniciarCiclo(S().compuestos[cid], { fecha: '2026-12-10' }));
+  eq(P.estadoCiclo(S(), cid, '2026-12-19').fase, 'on');
+  eq(P.estadoCiclo(S(), cid, '2026-12-20').fase, 'pausa_terminada');
+  eq(P.estadoCiclo(S(), cid, '2027-01-30').fase, 'pausa_terminada', 'nunca reinicia');
+});
+
+test('plan · ⏹ detener: cierra el ON hoy, pasa a detenido y no reinicia', () => {
+  const { S, push, cid } = setup();
+  const evs = E.detenerCompuesto(cid, P.estadoCiclo(S(), cid, '2026-11-10'), '2026-11-10');
+  evs.forEach((e) => push(e));
+  eq(S().compuestos[cid].estado, 'detenido');
+  eq(P.estadoCiclo(S(), cid, '2026-11-10').fase, 'pausa');
+  eq(P.estadoCiclo(S(), cid, '2026-11-24').fase, 'pausa_terminada', 'sin rollover');
+  eq(S().errores.length, 0);
+});
+
+test('plan · pendiente con protocolo futuro: aparece como próximo y arranca en su fecha', () => {
+  const log = []; let seq = 0;
+  const push = (e) => { log.push({ ...e, seq: ++seq }); return e; };
+  const S = () => replay(log);
+  const cid = push(E.definirCompuesto({ nombre: 'K', via: 'sc', color: '#123456', estado: 'pendiente', ficha: { plan: { onDias: 21, pausaDias: 28 } } })).payload.compoundId;
+  push(E.definirProtocolo(cid, { modo: 'fijo', diasSemana: [0, 1, 2, 3, 4, 5, 6], horario: '09:30', effectiveFrom: '2027-02-08', tramos: [{ desdeSemana: 1, cantidad: { amount: 100, unit: 'mcg' } }] }));
+  eq(P.estadoCiclo(S(), cid, '2026-11-30').fase, 'futuro');
+  eq(P.estadoCiclo(S(), cid, '2027-02-08').fase, 'on');
+});

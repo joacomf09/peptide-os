@@ -2,7 +2,7 @@
 // No es un registro diario: lo programado se da por hecho (no hay que tildar nada).
 // ⏸ adelanta la pausa del ciclo; ▶ arranca un ciclo nuevo; ✎ corrige la fecha de inicio.
 import { DIAS_LARGOS, MESES } from '../engine.js';
-import { sumarDias, pausarCiclo, iniciarCiclo, corregirInicioCiclo, crearEvento, uuid, registrarDosis } from '../events.js';
+import { sumarDias, pausarCiclo, iniciarCiclo, corregirInicioCiclo, crearEvento, uuid, registrarDosis, detenerCompuesto, actualizarCompuesto } from '../events.js';
 import { dosisProgramadas, aDemanda, dosisRegistradas, alertasTodas, estadoRespaldo, protocoloVigente, semanaEnCurso, tramoPara, conflictos } from '../agenda.js';
 import { estadoCiclo, diasEntre } from '../plan.js';
 import { esc, dot, badge, fechaCorta } from '../ui.js';
@@ -49,7 +49,7 @@ function tarjeta(S, hoy, c) {
   } else if (e.fase === 'pausa') {
     linea = `${badge('PAUSA', 'blue')} <span class="mono">día ${e.diaPausa}/${e.pausaDias} · faltan ${e.restantes} d</span>`;
     barra = `<div class="bar"><i class="blue" style="width:${(e.diaPausa / e.pausaDias) * 100}%"></i></div>`;
-    sub = c.estado === 'activo' ? `Arranca solo un nuevo ON el ${fechaCorta(e.finPausa)}` : `Termina el ${fechaCorta(sumarDias(e.finPausa, -1))}`;
+    sub = c.estado === 'activo' && e.plan.repetir !== false ? `Arranca solo un nuevo ON el ${fechaCorta(e.finPausa)}` : `Termina el ${fechaCorta(sumarDias(e.finPausa, -1))}`;
     boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Retomar ya" title="Retomar ya">▶</button>`;
   } else if (e.fase === 'futuro') {
     linea = `${badge('PRÓXIMO', 'muted')} <span class="mono">empieza el ${fechaCorta(e.inicio)} (en ${e.empiezaEn} d)</span>`;
@@ -72,10 +72,19 @@ function tarjeta(S, hoy, c) {
       if (!linea) linea = `${badge('A DEMANDA', 'muted')}`;
     }
   }
+  const stop = c.estado === 'activo' && (e.fase === 'on' || e.fase === 'pausa') && e.plan
+    ? `<button class="pp stop" data-a="stop" data-cid="${c.compoundId}" aria-label="Detener" title="Detener: no se reinicia">⏹</button>` : '';
+  if (c.estado === 'detenido') {
+    boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Retomar" title="Retomar">▶</button>`;
+    sub = e.fase === 'pausa' ? `Detenido · la pausa termina el ${fechaCorta(sumarDias(e.finPausa, -1))}` : 'Detenido · no se reinicia';
+    linea = `${badge('DETENIDO', 'red')}${e.fase === 'pausa' ? ` <span class="mono">pausa día ${e.diaPausa}/${e.pausaDias}</span>` : ''}`;
+  } else if (e.plan?.repetir === false && (e.fase === 'on' || e.fase === 'pausa')) {
+    sub += `${sub ? ' · ' : ''}sin repetición`;
+  }
   const inicio = tieneCiclo && e.ciclo && e.fase !== 'futuro'
     ? `<button class="lnk-btn" data-a="inicio-editar" data-cid="${c.compoundId}">Inicio ${fechaCorta(e.ciclo.fecha)}${e.estimado ? ' (estimado)' : e.auto ? ' (automático)' : ''} ✎</button>` : '';
   return `<div class="card curso">
-    <div class="row"><a href="#compuestos/${c.compoundId}" class="nm">${dot(c.color)}<b>${esc(c.nombre)}</b></a><span class="sp"></span>${boton}</div>
+    <div class="row"><a href="#compuestos/${c.compoundId}" class="nm">${dot(c.color)}<b>${esc(c.nombre)}</b></a><span class="sp"></span>${boton}${stop}</div>
     ${linea ? `<div class="row fase">${linea}</div>` : ''}
     ${barra}
     ${sub || inicio ? `<div class="sub-l muted small">${sub}${sub && inicio ? ' · ' : ''}${inicio}</div>` : ''}
@@ -96,9 +105,11 @@ export function render(ctx) {
   const progIds = new Set(prog.map((p) => p.compoundId));
   const extras = dosisRegistradas(S, hoy).filter((d) => !progIds.has(d.compoundId));
 
-  const orden = (c) => { const f = estadoCiclo(S, c.compoundId, hoy).fase; return { on: 0, pausa: 1, pausa_terminada: 2, sin_ciclo: 3, futuro: 4 }[f] ?? 3; };
+  const orden = (c) => { if (c.estado === 'detenido') return 5; const f = estadoCiclo(S, c.compoundId, hoy).fase; return { on: 0, pausa: 1, pausa_terminada: 2, sin_ciclo: 3, futuro: 4 }[f] ?? 3; };
   const enCurso = Object.values(S.compuestos)
-    .filter((c) => c.estado === 'activo' || (c.estado === 'pendiente' && estadoCiclo(S, c.compoundId, hoy).fase !== 'sin_ciclo'))
+    .filter((c) => c.estado === 'activo'
+      || (c.estado === 'pendiente' && estadoCiclo(S, c.compoundId, hoy).fase !== 'sin_ciclo')
+      || (c.estado === 'detenido' && estadoCiclo(S, c.compoundId, hoy).fase === 'pausa'))
     .sort((a, b) => orden(a) - orden(b) || a.nombre.localeCompare(b.nombre));
 
   const proximos = [];
@@ -163,9 +174,26 @@ export const acciones = {
   },
   async 'reanudar-ok'(el, ctx) {
     const c = ctx.S.compuestos[el.dataset.cid];
-    await ctx.emit(iniciarCiclo(c, { fecha: ctx.hoy }));
+    const evs = [iniciarCiclo(c, { fecha: ctx.hoy })];
+    if (c.estado !== 'activo') evs.push(actualizarCompuesto(c.compoundId, { estado: 'activo' }));
+    await ctx.emit(...evs);
     ctx.cerrarModal();
     ctx.toast(`${c.nombre}: ciclo ON desde hoy`);
+  },
+
+  'stop'(el, ctx) {
+    const c = ctx.S.compuestos[el.dataset.cid];
+    const e = estadoCiclo(ctx.S, c.compoundId, ctx.hoy);
+    ctx.modal(`<h2>⏹ DETENER · ${esc(c.nombre)}</h2>
+      <p>${e.fase === 'on' ? `Termina el ciclo hoy (día ${e.dia} de ${e.maxDias}) y` : 'Queda'} <b>sin reinicio automático</b>.${e.fase === 'on' ? ` La pausa de ${e.plan.pausaDias} días se sigue mostrando hasta el ${fechaCorta(sumarDias(ctx.hoy, e.plan.pausaDias - 1))}.` : ''}</p>
+      <p class="hint">Sale de la rutina diaria. Cuando quieras volver, tocá ▶ y arranca un ciclo nuevo ese día.</p>
+      <div class="acts"><button class="btn danger" data-a="stop-ok" data-cid="${c.compoundId}">Detener</button><button class="btn ghost" data-a="cerrar-modal">Cancelar</button></div>`);
+  },
+  async 'stop-ok'(el, ctx) {
+    const cid = el.dataset.cid;
+    await ctx.emit(...detenerCompuesto(cid, estadoCiclo(ctx.S, cid, ctx.hoy), ctx.hoy));
+    ctx.cerrarModal();
+    ctx.toast(`${ctx.S.compuestos[cid].nombre}: detenido`);
   },
 
   'inicio-editar'(el, ctx) {
