@@ -1,11 +1,14 @@
-// views/hoy.js — HOY + rutina de los próximos días + a demanda + ciclos en curso + respaldo.
+// views/hoy.js — pantalla de REFERENCIA: qué toca hoy y en qué punto del protocolo está cada compuesto.
+// No es un registro diario: lo programado se da por hecho (no hay que tildar nada).
+// ⏸ adelanta la pausa del ciclo; ▶ arranca un ciclo nuevo; ✎ corrige la fecha de inicio.
 import { DIAS_LARGOS, MESES } from '../engine.js';
-import { sumarDias } from '../events.js';
-import { dosisProgramadas, aDemanda, dosisRegistradas, alertasTodas, estadoRespaldo } from '../agenda.js';
-import { estadoCiclo } from '../plan.js';
-import { esc, dot, badge } from '../ui.js';
+import { sumarDias, pausarCiclo, iniciarCiclo, corregirInicioCiclo, crearEvento, uuid, registrarDosis } from '../events.js';
+import { dosisProgramadas, aDemanda, dosisRegistradas, alertasTodas, estadoRespaldo, protocoloVigente, semanaEnCurso, tramoPara, conflictos } from '../agenda.js';
+import { estadoCiclo, diasEntre } from '../plan.js';
+import { esc, dot, badge, fechaCorta } from '../ui.js';
 import { vialDeReferencia, cantidadTxt } from './comun.js';
-import { avisosHtml, faseInfo } from './compuestos.js';
+import { avisosHtml } from './compuestos.js';
+import { sitiosOrdenados } from './registrar.js';
 
 const DIAS_RUTINA = 7;
 
@@ -14,24 +17,69 @@ export function fechaLarga(f) {
   return `${DIAS_LARGOS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()].toLowerCase()}`;
 }
 
-function hora(ts) {
-  const d = new Date(ts);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
+const hora = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
-function filaDosis(S, hoy, d, { esHoy }) {
-  const vial = vialDeReferencia(S, d.compoundId, hoy);
-  const q = cantidadTxt(d.cantidad, vial);
-  const confl = d.conflictos.filter((x) => esHoy ? true : x.tipo === 'programada');
-  return `<div class="dose-row ${d.hecha ? 'hecha' : ''}">
+function filaDosis(S, hoy, d) {
+  const q = cantidadTxt(d.cantidad, vialDeReferencia(S, d.compoundId, hoy));
+  const confl = d.conflictos.filter((x) => x.tipo === 'programada');
+  return `<div class="dose-row">
     <span class="d-time mono">${esc(d.horario)}</span>
     ${dot(d.color)}
-    <span class="d-name"><b>${esc(d.nombre)}</b>${d.tramo ? `<small class="muted"> · ${esc(d.tramo)} · sem ${d.semana}</small>` : `<small class="muted"> · sem ${d.semana}</small>`}
-      ${confl.length ? `<small class="err">⛔ no combinar con ${confl.map((x) => esc(x.nombre)).join(', ')}</small>` : ''}</span>
-    <span class="d-q mono"><b>${esc(q.base)}</b>${q.eq ? `<small class="muted">${esc(q.eq)}</small>` : ''}</span>
-    ${esHoy ? (d.hecha
-      ? `<span class="d-ok">✓ ${d.dosisHechas.map((x) => hora(x.ts)).join(', ')}</span>`
-      : `<button class="btn sm" data-a="hoy-registrar" data-cid="${d.compoundId}" data-amount="${d.cantidad.amount}" data-unit="${d.cantidad.unit}">Registrar</button>`) : ''}
+    <span class="d-name"><b>${esc(d.nombre)}</b><small class="muted">${d.tramo ? `${esc(d.tramo)} · ` : ''}sem ${d.semana}</small>
+      ${confl.length ? `<small class="err">⛔ mismo día que ${confl.map((x) => esc(x.nombre)).join(', ')}</small>` : ''}</span>
+    <span class="d-q mono"><b>${esc(q.base)}</b>${q.eq ? `<small class="muted">${esc(q.eq)}</small>` : ''}${d.hecha ? `<small class="d-ok">✓ ${d.dosisHechas.map((x) => hora(x.ts)).join(', ')}</small>` : ''}</span>
+  </div>`;
+}
+
+// Tarjeta de estado del protocolo de un compuesto.
+function tarjeta(S, hoy, c) {
+  const e = estadoCiclo(S, c.compoundId, hoy);
+  const pr = protocoloVigente(S, c.compoundId, hoy);
+  const tieneCiclo = e.fase !== 'sin_ciclo';
+  let linea = '', barra = '', sub = '', boton = '';
+  if (e.fase === 'on' && !e.sinPlan) {
+    const sem = semanaEnCurso(S, c.compoundId, hoy, pr);
+    const tr = pr && sem != null ? tramoPara(pr, sem) : null;
+    linea = `${badge('ON', 'green')} <span class="mono">día ${e.dia}/${e.maxDias} · sem ${Math.floor((e.dia - 1) / 7) + 1}${tr?.nombre ? ` · ${esc(tr.nombre)}` : ''}</span>`;
+    barra = `<div class="bar"><i class="green" style="width:${(e.dia / e.maxDias) * 100}%"></i></div>`;
+    sub = `Pausa desde el ${fechaCorta(e.inicioPausa)} (${e.plan.pausaDias} d) · vuelve el ${fechaCorta(e.finPausa)}`;
+    boton = `<button class="pp" data-a="pausa-ya" data-cid="${c.compoundId}" aria-label="Adelantar la pausa" title="Adelantar la pausa">⏸</button>`;
+  } else if (e.fase === 'on') {
+    linea = `${badge('ON', 'green')} <span class="mono">día ${e.dia} · sin plan de pausa</span>`;
+  } else if (e.fase === 'pausa') {
+    linea = `${badge('PAUSA', 'blue')} <span class="mono">día ${e.diaPausa}/${e.pausaDias} · faltan ${e.restantes} d</span>`;
+    barra = `<div class="bar"><i class="blue" style="width:${(e.diaPausa / e.pausaDias) * 100}%"></i></div>`;
+    sub = c.estado === 'activo' ? `Arranca solo un nuevo ON el ${fechaCorta(e.finPausa)}` : `Termina el ${fechaCorta(sumarDias(e.finPausa, -1))}`;
+    boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Retomar ya" title="Retomar ya">▶</button>`;
+  } else if (e.fase === 'futuro') {
+    linea = `${badge('PRÓXIMO', 'muted')} <span class="mono">empieza el ${fechaCorta(e.inicio)} (en ${e.empiezaEn} d)</span>`;
+  } else if (e.fase === 'pausa_terminada') {
+    linea = `${badge('PAUSA TERMINADA', 'yellow')}`;
+    boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Empezar ciclo">▶</button>`;
+  } else if (c.ficha?.plan) {
+    linea = `<span class="muted">Sin ciclo empezado</span>`;
+    boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Empezar ciclo">▶</button>`;
+  }
+  // A demanda
+  let demanda = '';
+  if (pr?.modo === 'demanda') {
+    const dem = aDemanda(S, hoy).find((x) => x.compoundId === c.compoundId);
+    if (dem) {
+      const q = cantidadTxt(dem.cantidad, vialDeReferencia(S, c.compoundId, hoy));
+      demanda = `<div class="row dem-row"><span class="mono">${esc(q.base)}${q.eq ? ` <small class="muted">${esc(q.eq)}</small>` : ''}</span><span class="sp"></span>
+        ${dem.max != null ? badge(`${dem.usos}/${dem.max} SEM`, dem.agotado ? 'red' : 'muted') : badge(`${dem.usos} SEM`, 'muted')}
+        <button class="btn sm ghost" data-a="uso-rapido" data-cid="${c.compoundId}" data-amount="${dem.cantidad.amount}" data-unit="${dem.cantidad.unit}">✓ Usé</button></div>`;
+      if (!linea) linea = `${badge('A DEMANDA', 'muted')}`;
+    }
+  }
+  const inicio = tieneCiclo && e.ciclo && e.fase !== 'futuro'
+    ? `<button class="lnk-btn" data-a="inicio-editar" data-cid="${c.compoundId}">Inicio ${fechaCorta(e.ciclo.fecha)}${e.estimado ? ' (estimado)' : e.auto ? ' (automático)' : ''} ✎</button>` : '';
+  return `<div class="card curso">
+    <div class="row"><a href="#compuestos/${c.compoundId}" class="nm">${dot(c.color)}<b>${esc(c.nombre)}</b></a><span class="sp"></span>${boton}</div>
+    ${linea ? `<div class="row fase">${linea}</div>` : ''}
+    ${barra}
+    ${sub || inicio ? `<div class="sub-l muted small">${sub}${sub && inicio ? ' · ' : ''}${inicio}</div>` : ''}
+    ${demanda}
   </div>`;
 }
 
@@ -45,15 +93,13 @@ export function render(ctx) {
   const resp = estadoRespaldo(S, hoy);
   const avisos = alertasTodas(S, hoy);
   const prog = dosisProgramadas(S, hoy);
-  const dem = aDemanda(S, hoy);
-  const progIds = new Set(prog.map((p) => p.compoundId).concat(dem.map((d) => d.compoundId)));
+  const progIds = new Set(prog.map((p) => p.compoundId));
   const extras = dosisRegistradas(S, hoy).filter((d) => !progIds.has(d.compoundId));
-  const hechas = prog.filter((p) => p.hecha).length;
 
-  const ciclos = Object.values(S.compuestos)
-    .filter((c) => c.estado === 'activo' || c.estado === 'pendiente')
-    .map((c) => ({ c, e: estadoCiclo(S, c.compoundId, hoy) }))
-    .filter((x) => x.e.fase !== 'sin_ciclo');
+  const orden = (c) => { const f = estadoCiclo(S, c.compoundId, hoy).fase; return { on: 0, pausa: 1, pausa_terminada: 2, sin_ciclo: 3, futuro: 4 }[f] ?? 3; };
+  const enCurso = Object.values(S.compuestos)
+    .filter((c) => c.estado === 'activo' || (c.estado === 'pendiente' && estadoCiclo(S, c.compoundId, hoy).fase !== 'sin_ciclo'))
+    .sort((a, b) => orden(a) - orden(b) || a.nombre.localeCompare(b.nombre));
 
   const proximos = [];
   for (let i = 1; i < DIAS_RUTINA; i++) {
@@ -66,40 +112,100 @@ export function render(ctx) {
       <span>${resp.dias == null ? 'Nunca respaldaste tus datos.' : `Último respaldo hace ${resp.dias} días.`} Si se borra la app, se pierde todo.</span>
       <button class="btn sm" data-a="respaldar">Respaldar</button>
       <button class="x" data-a="hoy-cerrar-respaldo" aria-label="Cerrar">×</button></div>` : ''}
-    <div class="hoy-head"><h1>HOY</h1><span class="muted">${fechaLarga(hoy)}</span>
-      ${prog.length ? `<span class="sp"></span>${badge(`${hechas}/${prog.length} HECHAS`, hechas === prog.length ? 'green' : 'yellow')}` : ''}</div>
+    <div class="hoy-head"><h1>HOY</h1><span class="muted">${fechaLarga(hoy)}</span></div>
     ${avisosHtml(avisos)}
     <section class="card dia hoy">
-      ${prog.length ? prog.map((d) => filaDosis(S, hoy, d, { esHoy: true })).join('') : '<div class="descanso">DÍA DE DESCANSO</div>'}
-      ${extras.length ? `<div class="sub muted">Registradas fuera de la agenda: ${extras.map((d) => `${esc(S.compuestos[d.compoundId]?.nombre)} ${hora(d.ts)}`).join(' · ')}</div>` : ''}
+      ${prog.length ? prog.map((d) => filaDosis(S, hoy, d)).join('') : '<div class="descanso">DÍA DE DESCANSO</div>'}
+      ${extras.length ? `<div class="sub muted">También registraste: ${extras.map((d) => `${esc(S.compuestos[d.compoundId]?.nombre)} ${hora(d.ts)}`).join(' · ')}</div>` : ''}
     </section>
-    ${dem.length ? `<h2>A DEMANDA</h2><div class="grid-dem">${dem.map((d) => {
-      const vial = vialDeReferencia(S, d.compoundId, hoy);
-      const q = cantidadTxt(d.cantidad, vial);
-      const confl = d.conflictos;
-      return `<div class="card dem">
-        <div class="row">${dot(d.color)}<b>${esc(d.nombre)}</b><span class="sp"></span>${d.max != null ? badge(`${d.usos}/${d.max} SEM`, d.agotado ? 'red' : 'muted') : badge(`${d.usos} SEM`, 'muted')}</div>
-        <div class="mono">${esc(q.base)}${q.eq ? ` <span class="muted">(${esc(q.eq)})</span>` : ''}</div>
-        ${confl.length ? `<div class="err small">⛔ hoy: ${confl.map((x) => `${esc(x.nombre)} (${x.tipo})`).join(', ')}</div>` : ''}
-        ${d.agotado ? '<div class="err small">Llegaste al máximo semanal que definiste.</div>' : ''}
-        <div class="acts"><button class="btn sm ${d.agotado || confl.length ? 'ghost danger' : ''}" data-a="hoy-registrar" data-cid="${d.compoundId}" data-amount="${d.cantidad.amount}" data-unit="${d.cantidad.unit}">${d.hoy ? 'Registrar otra' : 'Registrar'}</button></div>
-      </div>`;
-    }).join('')}</div>` : ''}
-    ${ciclos.length ? `<h2>CICLOS</h2><div class="chips">${ciclos.map(({ c, e }) => {
-      const f = faseInfo(e);
-      return `<a class="chip" href="#compuestos/${c.compoundId}">${dot(c.color)}<span>${esc(c.nombre)}</span>${badge(f.txt, f.tono)}</a>`;
-    }).join('')}</div>` : ''}
+    ${enCurso.length ? `<h2>PROTOCOLO EN CURSO</h2><div class="grid-curso">${enCurso.map((c) => tarjeta(S, hoy, c)).join('')}</div>` : ''}
     <h2>PRÓXIMOS DÍAS</h2>
     ${proximos.map(({ f, prog: p }) => `<section class="card dia">
       <div class="dia-head"><b>${fechaLarga(f)}</b></div>
-      ${p.length ? p.map((d) => filaDosis(S, hoy, d, { esHoy: false })).join('') : '<div class="descanso">DÍA DE DESCANSO</div>'}
+      ${p.length ? p.map((d) => filaDosis(S, hoy, d)).join('') : '<div class="descanso">DÍA DE DESCANSO</div>'}
     </section>`).join('')}`;
 }
 
+function planLinea(plan, desde) {
+  const fin = sumarDias(desde, plan.onDiasMax ?? plan.onDias);
+  return `ON hasta el ${fechaCorta(sumarDias(fin, -1))} · pausa de ${plan.pausaDias} d hasta el ${fechaCorta(sumarDias(fin, plan.pausaDias - 1))}`;
+}
+
 export const acciones = {
-  'hoy-registrar'(el, ctx) {
-    ctx._prefill = { compoundId: el.dataset.cid, amount: el.dataset.amount, unit: el.dataset.unit };
-    ctx.nav('#registrar');
-  },
   'hoy-cerrar-respaldo'(el, ctx) { ctx._respaldoCerrado = true; el.closest('.banner')?.remove(); },
+
+  'pausa-ya'(el, ctx) {
+    const c = ctx.S.compuestos[el.dataset.cid];
+    const e = estadoCiclo(ctx.S, c.compoundId, ctx.hoy);
+    if (e.fase !== 'on' || !e.plan) throw new Error('no hay un ciclo ON con plan para pausar');
+    const vuelve = sumarDias(ctx.hoy, e.plan.pausaDias);
+    ctx.modal(`<h2>⏸ PAUSA · ${esc(c.nombre)}</h2>
+      <p>Hoy es el día ${e.dia} de ${e.maxDias}. La pausa iba a empezar el ${fechaCorta(e.inicioPausa)}.</p>
+      <p class="big">Pausa de ${e.plan.pausaDias} días desde hoy</p>
+      <p class="mono">${c.estado === 'activo' ? `Retoma solo el ${fechaCorta(vuelve)}` : `Termina el ${fechaCorta(sumarDias(vuelve, -1))}`}</p>
+      <div class="acts"><button class="btn" data-a="pausa-ok" data-cid="${c.compoundId}">Empezar la pausa</button><button class="btn ghost" data-a="cerrar-modal">Cancelar</button></div>`);
+  },
+  async 'pausa-ok'(el, ctx) {
+    const e = estadoCiclo(ctx.S, el.dataset.cid, ctx.hoy);
+    await ctx.emit(...pausarCiclo(e.ciclo, ctx.hoy));
+    ctx.cerrarModal();
+    ctx.toast('Pausa desde hoy');
+  },
+
+  'reanudar'(el, ctx) {
+    const c = ctx.S.compuestos[el.dataset.cid];
+    if (!c.ficha?.plan) { ctx.nav(`#compuestos/${c.compoundId}`); return ctx.toast('Primero cargá el plan ON/pausa en la ficha', 'err'); }
+    const e = estadoCiclo(ctx.S, c.compoundId, ctx.hoy);
+    ctx.modal(`<h2>▶ NUEVO CICLO · ${esc(c.nombre)}</h2>
+      ${e.fase === 'pausa' ? `<p class="aviso ambar">Estás en el día ${e.diaPausa} de ${e.pausaDias} de pausa. Retomar ahora la acorta.</p>` : ''}
+      <p class="mono">${planLinea(c.ficha.plan, ctx.hoy)}</p>
+      <div class="acts"><button class="btn" data-a="reanudar-ok" data-cid="${c.compoundId}">Empezar hoy</button><button class="btn ghost" data-a="cerrar-modal">Cancelar</button></div>`);
+  },
+  async 'reanudar-ok'(el, ctx) {
+    const c = ctx.S.compuestos[el.dataset.cid];
+    await ctx.emit(iniciarCiclo(c, { fecha: ctx.hoy }));
+    ctx.cerrarModal();
+    ctx.toast(`${c.nombre}: ciclo ON desde hoy`);
+  },
+
+  'inicio-editar'(el, ctx) {
+    const c = ctx.S.compuestos[el.dataset.cid];
+    const e = estadoCiclo(ctx.S, c.compoundId, ctx.hoy);
+    ctx.modal(`<h2>INICIO DEL CICLO · ${esc(c.nombre)}</h2>
+      <p class="hint">${e.estimado ? 'La fecha actual es estimada: el primer día que el compuesto estuvo cargado en la app.' : e.auto ? 'Este ciclo arrancó solo al terminar la pausa anterior.' : 'Corrige la fecha de inicio de este ciclo.'} Fases, semanas y pausa se recalculan desde la fecha nueva.</p>
+      <form class="form" data-cid="${c.compoundId}"><label>¿Qué día empezaste?<input type="date" name="fecha" value="${e.ciclo.fecha}" max="${ctx.hoy}"></label>
+      <button class="btn" data-a="inicio-ok">Guardar</button></form>`);
+  },
+  async 'inicio-ok'(el, ctx) {
+    const form = el.closest('form');
+    const fecha = form.elements.fecha.value;
+    if (!fecha || fecha > ctx.hoy) throw new Error('fecha inválida');
+    const cid = form.dataset.cid;
+    const e = estadoCiclo(ctx.S, cid, ctx.hoy);
+    const ev = e.ciclo.virtual
+      ? crearEvento('CYCLE_START', { cycleId: uuid(), compoundIds: [cid], tipo: 'on', fecha, plan: e.ciclo.plan, notas: 'inicio confirmado' })
+      : corregirInicioCiclo(e.ciclo.cycleId, { fecha, motivo: 'inicio confirmado' });
+    await ctx.emit(ev);
+    ctx.cerrarModal();
+    const n = estadoCiclo(ctx.S, cid, ctx.hoy);
+    ctx.toast(n.fase === 'on' ? `Día ${n.dia} de ${n.maxDias}` : n.fase === 'pausa' ? `Ya estás en pausa (día ${n.diaPausa})` : 'Inicio guardado');
+  },
+
+  // Un toque: registra la dosis a demanda con el vial en uso y el sitio sugerido.
+  async 'uso-rapido'(el, ctx) {
+    const S = ctx.S, cid = el.dataset.cid;
+    const c = S.compuestos[cid];
+    const vial = vialDeReferencia(S, cid, ctx.hoy);
+    const cantidad = { amount: Number(el.dataset.amount), unit: el.dataset.unit };
+    const pr = protocoloVigente(S, cid, ctx.hoy);
+    const dem = aDemanda(S, ctx.hoy).find((x) => x.compoundId === cid);
+    const bloqueo = !vial || conflictos(S, cid, ctx.hoy).length || dem?.agotado;
+    if (bloqueo) { // sin vial, conflicto o máximo: va al formulario, que explica y pide confirmación
+      ctx._prefill = { compoundId: cid, amount: cantidad.amount, unit: cantidad.unit };
+      return ctx.nav('#registrar');
+    }
+    const sitio = sitiosOrdenados(S, c, ctx.hoy)[0]?.k || null;
+    await ctx.emit(registrarDosis(vial, { cantidad, via: c.via, sitio }));
+    ctx.toast(`${c.nombre} registrado${pr?.maxPorSemana ? ` · ${(dem?.usos ?? 0) + 1}/${pr.maxPorSemana} esta semana` : ''}`);
+  },
 };

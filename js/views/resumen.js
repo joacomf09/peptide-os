@@ -51,7 +51,7 @@ export function render(ctx) {
   const timeline = lista.filter((c) => c.estado !== 'archivado').map((c) => {
     const e = estadoCiclo(S, c.compoundId, hoy);
     const f = faseInfo(e);
-    const ci = ciclosDe(S, c.compoundId).at(-1);
+    const ci = e.ciclo || null;
     const proto = protocoloVigente(S, c.compoundId, hoy);
     const protoTxt = proto ? (proto.modo === 'demanda'
       ? `a demanda${proto.maxPorSemana ? ` · ${usosSemana(S, c.compoundId, hoy)}/${proto.maxPorSemana} esta semana` : ''}`

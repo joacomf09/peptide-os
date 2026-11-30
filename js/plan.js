@@ -37,12 +37,49 @@ export function fechasCiclo(c) {
   };
 }
 
-export function estadoCiclo(S, compoundId, hoy) {
+// Primer día en que el compuesto "corrió" en la app: el effectiveFrom más antiguo de sus protocolos.
+export function inicioEstimado(S, compoundId) {
+  const fs = Object.values(S.protocolos).filter((p) => p.compoundId === compoundId).map((p) => p.effectiveFrom).sort();
+  return fs[0] || null;
+}
+
+// Ciclo vigente en `hoy`, con dos reglas automáticas (v0.2.1):
+//  1. Sin ciclos registrados pero con plan, estado activo y protocolo → ciclo virtual desde
+//     inicioEstimado (marcado `virtual` + `estimado`).
+//  2. Rollover: si la pausa terminó y el compuesto sigue activo, arranca solo un nuevo ON el día
+//     siguiente a la pausa, y así sucesivamente (ciclos virtuales con `auto`).
+//  Pausar / retomar / corregir inicio materializan eventos reales (ver acciones de Hoy).
+export function cicloVigente(S, compoundId, hoy) {
+  const comp = S.compuestos[compoundId];
   const lista = ciclosDe(S, compoundId);
-  const c = lista[lista.length - 1];
+  let c = [...lista].reverse().find((x) => x.fecha <= hoy) || null;
+  if (!c) {
+    const futuro = lista.find((x) => x.fecha > hoy);
+    if (futuro) return futuro;
+    const desde = inicioEstimado(S, compoundId);
+    if (comp?.estado === 'activo' && comp?.ficha?.plan && desde && desde <= hoy) {
+      c = { cycleId: `virtual-${compoundId}-${desde}`, compoundIds: [compoundId], tipo: 'on', fecha: desde, plan: comp.ficha.plan, fin: null, virtual: true, estimado: true };
+    } else return null;
+  }
+  if (comp?.estado !== 'activo' || !c.plan) return c;
+  const total = (c.plan.onDiasMax ?? c.plan.onDias) + c.plan.pausaDias;
+  if (!(total > 0)) return c;
+  let guard = 0;
+  while (guard++ < 500) {
+    const f = fechasCiclo(c);
+    if (!f.finPausa || hoy < f.finPausa) break;
+    const sig = lista.find((x) => x.fecha > c.fecha && x.fecha <= hoy);
+    if (sig) { c = sig; continue; }
+    c = { cycleId: `auto-${compoundId}-${f.finPausa}`, compoundIds: [compoundId], tipo: 'on', fecha: f.finPausa, plan: c.plan, fin: null, virtual: true, auto: true };
+  }
+  return c;
+}
+
+export function estadoCiclo(S, compoundId, hoy) {
+  const c = cicloVigente(S, compoundId, hoy);
   if (!c) return { fase: 'sin_ciclo' };
   const f = fechasCiclo(c);
-  const base = { ciclo: c, ...f, plan: c.plan };
+  const base = { ciclo: c, ...f, plan: c.plan, virtual: !!c.virtual, estimado: !!c.estimado, auto: !!c.auto };
   if (hoy < c.fecha) return { ...base, fase: 'futuro', empiezaEn: diasEntre(hoy, c.fecha) };
   if (!c.plan) {
     if (c.fin && hoy >= c.fin) return { ...base, fase: 'cerrado' };
@@ -79,7 +116,8 @@ export function alertas(S, hoy, { umbralVencDias = DEFAULTS.alertaVencimientoDia
     const e = estadoCiclo(S, id, hoy);
     const sinVialManana = vialesUsables(S, id, manana).length === 0;
     if (e.fase === 'on') {
-      if (vialesUsables(S, id, hoy).length === 0) out.push({ nivel: 'rojo', tipo: 'sin_vial', compoundId: id, texto: `${n}: ciclo en curso sin vial en uso válido` });
+      const usaViales = Object.values(S.viales).some((v) => v.compoundId === id);
+      if (usaViales && vialesUsables(S, id, hoy).length === 0) out.push({ nivel: 'rojo', tipo: 'sin_vial', compoundId: id, texto: `${n}: ciclo en curso sin vial en uso válido` });
       if (!e.sinPlan && e.restantes === 1) out.push({ nivel: 'ambar', tipo: 'pausa_manana', compoundId: id, texto: `${n}: mañana empieza la pausa de ${e.plan.pausaDias} días (hoy es el día ${e.dia} de ${e.maxDias})` });
       else if (e.enVentana) out.push({ nivel: 'info', tipo: 'ventana_pausa', compoundId: id, texto: `${n}: día ${e.dia}, ya cumpliste el mínimo de ${e.minDias}. Podés pasar a pausa cuando quieras (máx. ${e.maxDias})` });
     }
@@ -88,6 +126,9 @@ export function alertas(S, hoy, { umbralVencDias = DEFAULTS.alertaVencimientoDia
     }
     if (e.fase === 'futuro' && e.empiezaEn === 1 && sinVialManana) {
       out.push({ nivel: 'ambar', tipo: 'preparar_vial', compoundId: id, texto: `${n}: arranca mañana. Esta noche prepará el vial.` });
+    }
+    if (e.fase === 'on' && e.auto && e.dia === 1) {
+      out.push({ nivel: 'info', tipo: 'ciclo_nuevo', compoundId: id, texto: `${n}: terminó la pausa, hoy arranca un nuevo ciclo ON.${vialesUsables(S, id, hoy).length ? '' : ' Prepará el vial.'}` });
     }
     if (e.fase === 'pausa_terminada' && e.diasDesde <= 30) {
       out.push({ nivel: 'info', tipo: 'pausa_terminada', compoundId: id, accion: 'empezar', texto: `${n}: terminó la pausa de ${e.plan.pausaDias} días. ¿Empezamos de nuevo?` });

@@ -188,14 +188,15 @@ function ficha(ctx, id) {
       : `<p class="big">Día ${e.dia} de ${e.maxDias}</p>
          <div class="bar"><i class="${f.tono}" style="width:${(e.dia / e.maxDias) * 100}%"></i></div>
          <p class="mono">${e.enVentana ? `Mínimo cumplido (${e.minDias} d). ` : ''}Pausa desde el ${fechaCorta(e.inicioPausa)} hasta el ${fechaCorta(sumarDias(e.finPausa, -1))}.</p>`;
-    estado += `<div class="acts"><button class="btn ghost" data-a="ciclo-pausa" data-cycle="${e.ciclo.cycleId}">Paso a pausa hoy</button>
-      ${e.plan ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>` : ''}</div>`;
+    estado += `<p class="hint">Inicio ${fechaCorta(e.ciclo.fecha)}${e.estimado ? ' (estimado)' : e.auto ? ' (automático)' : ''} · <button class="lnk-btn" data-a="inicio-editar" data-cid="${id}">corregir ✎</button></p>
+      <div class="acts">${e.plan ? `<button class="btn ghost" data-a="pausa-ya" data-cid="${id}">⏸ Adelantar la pausa</button>` : ''}
+      ${e.plan && !e.virtual ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>` : ''}</div>`;
   } else if (e.fase === 'pausa') {
     estado = `<p class="big">Pausa · día ${e.diaPausa} de ${e.pausaDias}</p>
       <div class="bar"><i class="blue" style="width:${(e.diaPausa / e.pausaDias) * 100}%"></i></div>
       <p class="mono">Termina el ${fechaCorta(sumarDias(e.finPausa, -1))}. Faltan ${e.restantes} d.</p>
-      <div class="acts"><button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>
-      <button class="btn ghost" data-a="ciclo-preview" data-cid="${id}">Retomar antes</button></div>`;
+      <div class="acts">${!e.virtual ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>` : ''}
+      <button class="btn ghost" data-a="reanudar" data-cid="${id}">▶ Retomar ya</button></div>`;
   } else {
     estado = `<p class="big">${e.fase === 'pausa_terminada' ? `Pausa terminada hace ${e.diasDesde} d` : e.fase === 'futuro' ? `Empieza el ${fechaCorta(e.inicio)}` : 'Sin ciclo en curso'}</p>
       ${e.fase !== 'futuro' ? `<div class="acts"><button class="btn" data-a="ciclo-preview" data-cid="${id}">Empiezo hoy</button>

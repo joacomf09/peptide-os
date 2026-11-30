@@ -1,7 +1,7 @@
 // sw.js — red primero y revalidando (lección de NutriciOS 1.5.7: cache-first + max-age=600 de Pages
 // hacía que "Actualizar" recargara la versión vieja). La caché solo se usa sin red.
 // version.json nunca se cachea. Subir CACHE junto con APP_VERSION y version.json.
-const CACHE = 'peptide-os-v2';
+const CACHE = 'peptide-os-v3';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png',
   'js/app.js', 'js/engine.js', 'js/calc.js', 'js/events.js', 'js/reducer.js', 'js/plan.js', 'js/agenda.js',

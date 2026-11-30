@@ -2,7 +2,7 @@
 import { MESES, DIAS_CORTOS } from '../engine.js';
 import { sumarDias } from '../events.js';
 import { dosisProgramadas, dosisRegistradas, aDemanda } from '../agenda.js';
-import { ciclosDe, fechasCiclo } from '../plan.js';
+import { estadoCiclo } from '../plan.js';
 import { esc, dot } from '../ui.js';
 import { fechaLarga } from './hoy.js';
 import { cantidadTxt, vialDeReferencia } from './comun.js';
@@ -20,16 +20,15 @@ function celdasMes(y, m) {
   return dias;
 }
 
-// Hitos de ciclo en la fecha (inicio de ON, inicio de pausa, fin de pausa).
+// Hitos: cambios de fase entre ayer y hoy (incluye ciclos automáticos y estimados).
 function hitos(S, f) {
   const out = [];
+  const ayer = sumarDias(f, -1);
   for (const c of Object.values(S.compuestos)) {
-    for (const ci of ciclosDe(S, c.compoundId)) {
-      const fc = fechasCiclo(ci);
-      if (ci.fecha === f) out.push({ c, txt: 'arranca ON' });
-      if (fc.inicioPausa === f) out.push({ c, txt: 'empieza la pausa' });
-      if (fc.finPausa === f) out.push({ c, txt: 'termina la pausa' });
-    }
+    if (c.estado === 'archivado') continue;
+    const a = estadoCiclo(S, c.compoundId, ayer).fase, h = estadoCiclo(S, c.compoundId, f).fase;
+    if (h === 'on' && a !== 'on') out.push({ c, txt: 'arranca ON' });
+    if (h === 'pausa' && a === 'on') out.push({ c, txt: 'empieza la pausa' });
   }
   return out;
 }
@@ -45,11 +44,10 @@ export function render(ctx) {
     const futuroOHoy = f >= hoy;
     const reg = dosisRegistradas(S, f);
     const prog = dosisProgramadas(S, f);
-    // Pasado: lo registrado (lleno) + lo programado no hecho (vacío). Futuro: lo programado.
+    // Referencia, no registro: lo programado se da por hecho. Pasado = lleno; futuro = hueco.
     const puntos = [];
-    const regIds = new Set(reg.map((d) => d.compoundId));
-    for (const id of regIds) puntos.push({ c: S.compuestos[id], lleno: true });
-    for (const d of prog) if (!regIds.has(d.compoundId)) puntos.push({ c: S.compuestos[d.compoundId], lleno: false, falta: !futuroOHoy });
+    const ids = new Set([...prog.map((d) => d.compoundId), ...reg.map((d) => d.compoundId)]);
+    for (const id of ids) puntos.push({ c: S.compuestos[id], lleno: !futuroOHoy || f === hoy });
     puntos.forEach((p) => p.c && usados.set(p.c.compoundId, p.c));
     const h = hitos(S, f);
     const otroMes = f.slice(5, 7) !== p2(m);
@@ -72,7 +70,7 @@ export function render(ctx) {
       ${h.map((x) => `<div class="hito-row">${dot(x.c.color)} ◆ ${esc(x.c.nombre)}: ${x.txt}</div>`).join('')}
       ${prog.map((d) => {
         const q = cantidadTxt(d.cantidad, vialDeReferencia(S, d.compoundId, sel));
-        const estado = regIds.has(d.compoundId) ? '<span class="d-ok">✓</span>' : sel < hoy ? '<span class="err">no registrada</span>' : '';
+        const estado = regIds.has(d.compoundId) ? '<span class="d-ok">✓</span>' : '';
         return `<div class="dose-row"><span class="d-time mono">${esc(d.horario)}</span>${dot(d.color)}<span class="d-name">${esc(d.nombre)}${d.tramo ? ` <small class="muted">${esc(d.tramo)}</small>` : ''}</span><span class="d-q mono">${esc(q.base)}</span>${estado}</div>`;
       }).join('')}
       ${reg.filter((d) => !prog.some((p) => p.compoundId === d.compoundId)).map((d) => {
@@ -95,7 +93,7 @@ export function render(ctx) {
       ${celdas}
     </div>
     <div class="leyenda">${[...usados.values()].map((c) => `<span>${dot(c.color)} ${esc(c.nombre)}</span>`).join('')}
-      <span class="muted"><i class="lg vacio"></i> programada · <i class="lg falta"></i> no registrada · ◆ hito de ciclo</span></div>
+      <span class="muted"><i class="lg vacio"></i> por venir · ◆ cambio de fase</span></div>
     ${detalle}`;
 }
 

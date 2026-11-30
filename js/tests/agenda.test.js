@@ -50,7 +50,7 @@ test('agenda · con ciclos solo dosifica en ON; la semana arranca con el ciclo',
   const id = b.push(E.definirCompuesto({ nombre: 'B', via: 'sc', color: '#123456', ficha: { plan: { onDias: 14, pausaDias: 7 } } })).payload.compoundId;
   b.push(E.definirProtocolo(id, { modo: 'fijo', diasSemana: [0, 1, 2, 3, 4, 5, 6], horario: '09:00', effectiveFrom: '2026-01-01', tramos: [
     { nombre: 'Arranque', desdeSemana: 1, cantidad: { amount: 1, unit: 'mg' } }, { nombre: 'Principal', desdeSemana: 2, cantidad: { amount: 2, unit: 'mg' } } ] }));
-  eq(A.dosisProgramadas(b.S(), '2026-11-02').length, 0, 'sin ciclo empezado no hay dosis');
+  truthy(A.dosisProgramadas(b.S(), '2026-11-02').length === 1, 'sin ciclo registrado: ciclo estimado desde el protocolo');
   b.push(E.iniciarCiclo(b.S().compuestos[id], { fecha: '2026-11-02' }));
   eq(A.dosisProgramadas(b.S(), '2026-11-02')[0].tramo, 'Arranque');
   eq(A.dosisProgramadas(b.S(), '2026-11-09')[0].tramo, 'Principal');

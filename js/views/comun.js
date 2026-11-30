@@ -20,7 +20,7 @@ export function cantidadTxt(cantidad, vial) {
   const partes = [];
   if (cantidad.unit !== 'UI_U100' && cantidad.unit !== 'puff') partes.push(`${fmtUi(v.ui)} UI`);
   if (cantidad.unit !== 'mL') partes.push(`${fmtMl(v.mL)} mL`);
-  if (cantidad.unit !== 'mg' && cantidad.unit !== 'mcg') partes.push(v.mcg >= 1000 ? `${fmtMg(v.mcg / 1000)} mg` : `${fmtMcg(v.mcg)} mcg`);
+  if (cantidad.unit !== 'mg' && cantidad.unit !== 'mcg') partes.push(v.mcg >= 1000 ? `${String(Math.round(v.mcg / 10) / 100).replace('.', ',')} mg` : `${fmtMcg(v.mcg)} mcg`);
   return { base, eq: partes.join(' · ') };
 }
 

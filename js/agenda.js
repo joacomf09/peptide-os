@@ -193,6 +193,10 @@ export function alertasTodas(S, hoy) {
   const umbral = S.settings.alertaStockSemanas ?? DEFAULTS.alertaStockSemanas.value;
   for (const c of Object.values(S.compuestos)) {
     if (c.estado !== 'activo') continue;
+    // Solo si se está usando ahora: en pausa o sin empezar, el stock no corre.
+    const fase = estadoCiclo(S, c.compoundId, hoy).fase;
+    const pr = protocoloVigente(S, c.compoundId, hoy);
+    if (!(fase === 'on' || (fase === 'sin_ciclo' && pr))) continue;
     const p = proyeccionStock(S, c.compoundId, hoy);
     if (p.semanas != null && p.semanas < umbral) {
       out.push({ nivel: p.semanas < 1 ? 'rojo' : 'ambar', tipo: 'stock_bajo', compoundId: c.compoundId, texto: `${c.nombre}: stock para ~${p.semanas < 1 ? Math.max(0, Math.floor(p.semanas * 7)) + ' días' : p.semanas.toFixed(1).replace('.', ',') + ' semanas'}. Pedí más.` });

@@ -160,6 +160,13 @@ function aplicar(S, ev, voids) {
       c.motivoFin = p.motivo || '';
       return;
     }
+    case 'CYCLE_CORRECT': {
+      const c = S.ciclos[p.cycleId];
+      if (!c) return 'ciclo inexistente';
+      c.fecha = p.fecha;
+      if (c.fin && c.fin <= p.fecha) c.fin = null;
+      return;
+    }
     case 'REACTION': S.reacciones.push({ ...p, eventId: ev.id, ts: ev.ts }); return;
     case 'LAB': S.labs.push({ ...p, eventId: ev.id }); return;
     case 'NOTE': S.notas.push({ ...p, eventId: ev.id, ts: ev.ts }); return;

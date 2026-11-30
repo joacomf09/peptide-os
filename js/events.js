@@ -10,7 +10,7 @@ export const TYPES = {
   COMPOUND_DEFINE: 1, COMPOUND_UPDATE: 1,
   VIAL_ADD: 1, VIAL_RECONSTITUTE: 1, VIAL_CORRECT: 1, VIAL_DISCARD: 1,
   PROTOCOL: 1, PROTOCOL_END: 1,
-  CYCLE_START: 1, CYCLE_END: 1,
+  CYCLE_START: 1, CYCLE_END: 1, CYCLE_CORRECT: 1,
   DOSE: 1, DOSE_VOID: 1,
   REACTION: 1, LAB: 1, NOTE: 1, SETTINGS: 1,
 };
@@ -148,6 +148,7 @@ const V = {
     p.plan != null && validarPlan(p.plan).length > 0 && 'plan',
   ],
   CYCLE_END: (p) => [!noVacio(p.cycleId) && 'cycleId', !esFecha(p.fecha) && 'fecha'],
+  CYCLE_CORRECT: (p) => [!noVacio(p.cycleId) && 'cycleId', !esFecha(p.fecha) && 'fecha'],
   DOSE: (p) => [
     !noVacio(p.doseId) && 'doseId', !noVacio(p.vialId) && 'vialId',
     !(aNumero(p.cantidad?.amount) > 0 && UNIDADES[p.cantidad?.unit]) && 'cantidad',
@@ -323,4 +324,24 @@ export function planImport(existentes, entrantes) {
   const resumen = {};
   for (const e of nuevos) resumen[e.type] = (resumen[e.type] || 0) + 1;
   return { nuevos: nuevos.map(({ seq, ...rest }) => rest), duplicados, invalidos, resumen };
+}
+
+// Corrige la fecha de inicio de un ciclo real (p. ej. "en realidad empecé el 9 de noviembre").
+export function corregirInicioCiclo(cycleId, { fecha, motivo = '' }, opts) {
+  return crearEvento('CYCLE_CORRECT', { cycleId, fecha, motivo }, opts);
+}
+
+// Pausa YA: si el ciclo vigente es virtual (estimado o automático), primero lo materializa
+// con un CYCLE_START real en su fecha, y después lo cierra hoy. Devuelve la lista de eventos.
+export function pausarCiclo(ciclo, hoy) {
+  if (!ciclo) throw new Error('no hay ciclo en curso');
+  const evs = [];
+  let id = ciclo.cycleId;
+  if (ciclo.virtual) {
+    const st = crearEvento('CYCLE_START', { cycleId: uuid(), compoundIds: ciclo.compoundIds, tipo: 'on', fecha: ciclo.fecha, plan: ciclo.plan, notas: ciclo.estimado ? 'inicio estimado' : 'ciclo automático' });
+    evs.push(st);
+    id = st.payload.cycleId;
+  }
+  evs.push(crearEvento('CYCLE_END', { cycleId: id, fecha: hoy, motivo: 'pausa adelantada' }));
+  return evs;
 }
