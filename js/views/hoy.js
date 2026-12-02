@@ -6,7 +6,7 @@ import { sumarDias, pausarCiclo, iniciarCiclo, corregirInicioCiclo, crearEvento,
 import { dosisProgramadas, aDemanda, dosisRegistradas, alertasTodas, estadoRespaldo, protocoloVigente, semanaEnCurso, tramoPara, conflictos } from '../agenda.js';
 import { estadoCiclo, diasEntre } from '../plan.js';
 import { esc, dot, badge, fechaCorta } from '../ui.js';
-import { vialDeReferencia, cantidadTxt } from './comun.js';
+import { vialDeReferencia, cantidadTxt, vialesLineaHtml } from './comun.js';
 import { avisosHtml } from './compuestos.js';
 import { sitiosOrdenados } from './registrar.js';
 
@@ -87,6 +87,7 @@ function tarjeta(S, hoy, c) {
     <div class="row"><a href="#compuestos/${c.compoundId}" class="nm">${dot(c.color)}<b>${esc(c.nombre)}</b></a><span class="sp"></span>${boton}${stop}</div>
     ${linea ? `<div class="row fase">${linea}</div>` : ''}
     ${barra}
+    <div class="row vial-row">${vialesLineaHtml(S, c.compoundId, hoy)}<span class="sp"></span><button class="btn sm ghost" data-a="vial-nuevo" data-cid="${c.compoundId}">🧪 Nuevo vial</button></div>
     ${sub || inicio ? `<div class="sub-l muted small">${sub}${sub && inicio ? ' · ' : ''}${inicio}</div>` : ''}
     ${demanda}
   </div>`;

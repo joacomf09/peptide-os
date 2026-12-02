@@ -1,6 +1,6 @@
 :root {
   --bg: #080810; --card: #0f0f1a; --card2: #13131f; --border: #1e1e30;
-  --green: #00ffa3; --red: #ff4d6d; --blue: #4d9fff; --yellow: #ffd166;
+  --green: #00ffa3; --red: #ff4d6d; --blue: #4d9fff; --yellow: #ffd166; --orange: #ff9f43; --violet: #c084fc;
   --text: #e8e8f0; --muted: #7a7a9a;
   --f-title: 'Bebas Neue', Impact, 'Arial Narrow', sans-serif;
   --f-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
@@ -62,6 +62,9 @@ main { padding: 12px 14px calc(90px + var(--safe-b)); max-width: 720px; margin: 
 .badge.green, .bar i.green { color: var(--green); } .badge.red, .bar i.red { color: var(--red); }
 .badge.blue, .bar i.blue { color: var(--blue); } .badge.yellow, .bar i.yellow { color: var(--yellow); }
 .badge.muted, .bar i.muted { color: var(--muted); }
+.badge.orange, .bar i.orange { color: var(--orange); } .badge.violet, .bar i.violet { color: var(--violet); }
+.vial-row { margin-top: 10px; gap: 8px; flex-wrap: wrap; }
+.vial-edad { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .bar { height: 5px; background: var(--card2); border-radius: 3px; overflow: hidden; margin-top: 8px; }
 .bar i { display: block; height: 100%; background: currentColor; color: var(--green); }
 

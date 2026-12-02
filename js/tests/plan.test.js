@@ -158,3 +158,51 @@ test('plan · pendiente con protocolo futuro: aparece como próximo y arranca en
   eq(P.estadoCiclo(S(), cid, '2026-11-30').fase, 'futuro');
   eq(P.estadoCiclo(S(), cid, '2027-02-08').fase, 'on');
 });
+
+// ── Edad del vial (referencia visual del usuario: 25 / 35 / 55 días) ──
+test('plan · edadVial: verde < 25, naranja 25–34, rojo 35–54, lila ≥ 55', () => {
+  const t = (dias) => P.edadVial('2026-11-01', E.sumarDias('2026-11-01', dias));
+  eq(t(0).tono, 'green'); eq(t(24).tono, 'green');
+  eq(t(25).tono, 'orange'); eq(t(34).tono, 'orange');
+  eq(t(35).tono, 'red'); eq(t(54).tono, 'red');
+  eq(t(55).tono, 'violet'); eq(t(55).fase, 'descartar'); eq(t(120).tono, 'violet');
+  eq(t(24).dias, 24);
+  eq(P.edadVial(null, '2026-12-02'), null);
+});
+
+test('plan · vialesEnUso: más reciente primero y NO filtra por fecha de descarte', () => {
+  const { S, push, cid } = setup();
+  const mk = (fecha, validez) => {
+    const id = push(E.agregarVial({ compoundId: cid, mgPorVial: 5 })).payload.vialId;
+    push(E.reconstituirVial(S().viales[id], { solventes: [{ tipo: 'bac', mL: 2 }], fecha, validezDias: validez }));
+    return id;
+  };
+  const viejo = mk('2026-10-01', 28), nuevo = mk('2026-11-20', 28);
+  const ids = P.vialesEnUso(S(), cid).map((v) => v.vialId);
+  eq(ids[0], nuevo); eq(ids[1], viejo, 'el vencido (descarte pasado) sigue apareciendo');
+  eq(P.edadVial(S().viales[viejo].fechaReconst, '2026-12-02').tono, 'violet');
+});
+
+test('events · nuevoVial: reconstituye uno sellado y descarta el viejo; la referencia pasa al nuevo', () => {
+  const { S, push, cid } = setup({ conVial: true });
+  const viejo = Object.values(S().viales)[0].vialId;
+  const idSellado = push(E.agregarVial({ compoundId: cid, mgPorVial: 5 })).payload.vialId; // primero se ingresa, después se lee el estado
+  const sellado = S().viales[idSellado];
+  const evs = E.nuevoVial({ compoundId: cid, vialSellado: sellado }, { solventes: [{ tipo: 'bac', mL: 1 }], fecha: '2026-12-02', validezDias: 30 }, [{ vialId: viejo, motivo: 'otro', notas: 'Pérdida de efecto' }]);
+  eq(evs.map((e) => e.type).join(','), 'VIAL_RECONSTITUTE,VIAL_DISCARD');
+  evs.forEach((e) => push(e));
+  const st = S();
+  eq(st.viales[viejo].estado, 'descartado'); eq(st.viales[sellado.vialId].estado, 'en_uso');
+  eq(st.viales[sellado.vialId].concentracionMgMl, 5);
+  eq(st.errores.length, 0);
+});
+
+test('events · nuevoVial: sin vial cargado lo ingresa primero (con sus mg) y lo reconstituye', () => {
+  const { S, push, cid } = setup();
+  const evs = E.nuevoVial({ compoundId: cid, mgPorVial: '10' }, { solventes: [{ tipo: 'acetica', mL: 0.2 }, { tipo: 'bac', mL: 2.8 }], fecha: '2026-12-02', validezDias: 30 });
+  eq(evs.map((e) => e.type).join(','), 'VIAL_ADD,VIAL_RECONSTITUTE');
+  evs.forEach((e) => push(e));
+  const v = Object.values(S().viales)[0];
+  eq(v.estado, 'en_uso'); eq(v.mgPorVial, 10); eq(v.volumenTotalMl, 3);
+  eq(S().errores.length, 0);
+});

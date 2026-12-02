@@ -76,6 +76,13 @@ export const DIAS_CORTOS = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
 export const DIAS_LARGOS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
+// Edad del vial reconstituido (días desde la reconstitución). Umbrales dados por el usuario el 2/12/2026:
+// verde < 25 d · naranja 25–34 · rojo 35–54 · lila ≥ 55 (descartar). No son datos de estabilidad: son su referencia.
+export const EDAD_VIAL = {
+  naranjaDesde: 25, rojoDesde: 35, lilaDesde: 55,
+  src: 'usuario',
+};
+
 // Defaults editables. `src` marca que NO salen de un dato verificado.
 export const DEFAULTS = {
   rotacionDias: {

@@ -2,7 +2,7 @@
 import { VIAS, UNIDADES, ESTADOS_COMPUESTO, DIAS_CORTOS, sitiosDeVia } from '../engine.js';
 import { definirCompuesto, actualizarCompuesto, normalizarFicha, iniciarCiclo, cerrarCiclo, sumarDias, definirProtocolo, cerrarProtocolo } from '../events.js';
 import { protocoloVigente, protocolosDe, proyeccionStock, usosSemana, incompatibles, alertasTodas, semanaEnCurso, tramoPara } from '../agenda.js';
-import { estadoBadge, alertasCompuestoHtml, cantidadTxt, vialDeReferencia } from './comun.js';
+import { estadoBadge, alertasCompuestoHtml, cantidadTxt, vialDeReferencia, vialesLineaHtml } from './comun.js';
 import { estadoCiclo, alertas, resumenAnual, ultimaReconstitucion, fechasCiclo, ciclosDe, icsCiclo, diasEntre } from '../plan.js';
 import { fmtMg, fmtMl, fmtMcg } from '../calc.js';
 import { esc, dot, badge, viaLabel, fechaCorta, numInput, formObj, compartirArchivo } from '../ui.js';
@@ -224,6 +224,9 @@ function ficha(ctx, id) {
       <div class="acts"><button class="btn ${proto ? 'ghost' : ''}" data-a="proto-form" data-cid="${id}">${proto ? 'Cambiar protocolo' : 'Definir protocolo'}</button>
       ${proto ? `<button class="btn ghost danger sm" data-a="proto-cerrar" data-pid="${proto.protocolId}">Cerrar protocolo</button>` : ''}</div>
       ${protos.length > 1 ? `<details class="sub"><summary class="muted">Historial (${protos.length})</summary>${protos.map((p) => `<div class="mono small">${fechaCorta(p.effectiveFrom)}${p.cerrado ? ` → ${fechaCorta(p.cerrado.fecha)}` : ''} · ${p.modo} · ${p.tramos.map((t) => cantidadTxt(t.cantidad, null).base).join(' → ')}</div>`).join('')}</details>` : ''}`)}
+    ${bloque('VIAL EN USO', `<div class="row vial-row">${vialesLineaHtml(S, id, hoy)}</div>
+      <p class="hint">Verde menos de 25 días · naranja 25–34 · rojo 35–54 · lila 55 o más (descartar).</p>
+      <div class="acts"><button class="btn ghost" data-a="vial-nuevo" data-cid="${id}">🧪 Nuevo vial / reconstitución</button></div>`)}
     ${bloque('ESTADO DEL CICLO', estado)}
     ${bloque('PLAN', `<p class="mono">${esc(planTxt(fi.plan))}</p>${fi.fuente ? `<p class="hint">Fuente: ${esc(fi.fuente)}</p>` : ''}`)}
     ${bloque('RECONSTITUCIÓN', texto(fi.reconstitucion) + (ur ? `<div class="sub mono">Última: ${fechaCorta(ur.fechaReconst)} · ${ur.solventes.map((s) => `${fmtMl(s.mL)} mL ${s.tipo}`).join(' + ')} → ${fmtMg(ur.concentracionMgMl)} mg/mL · descarte ${fechaCorta(ur.fechaDescarte)}</div>` : ''))}

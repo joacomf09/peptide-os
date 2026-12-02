@@ -9,7 +9,7 @@
 //  - Con onDiasMax > onDias, entre ambos hay una "ventana": se puede pasar a pausa.
 
 import { sumarDias } from './events.js';
-import { DEFAULTS } from './engine.js';
+import { DEFAULTS, EDAD_VIAL } from './engine.js';
 
 export function diasEntre(a, b) {
   const t = (s) => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d); };
@@ -100,6 +100,24 @@ export function estadoCiclo(S, compoundId, hoy) {
     return { ...base, fase: 'pausa', diaPausa: diasEntre(f.inicioPausa, hoy) + 1, pausaDias: c.plan.pausaDias, restantes: diasEntre(hoy, f.finPausa) };
   }
   return { ...base, fase: 'pausa_terminada', desde: f.finPausa, diasDesde: diasEntre(f.finPausa, hoy) };
+}
+
+// Edad de un vial reconstituido y su tono. Independiente de `validezDias`: es una referencia visual.
+export function edadVial(fechaReconst, hoy) {
+  if (!fechaReconst) return null;
+  const dias = diasEntre(fechaReconst, hoy);
+  if (dias < 0) return { dias, tono: 'green', fase: 'futuro' };
+  const { naranjaDesde, rojoDesde, lilaDesde } = EDAD_VIAL;
+  const tono = dias >= lilaDesde ? 'violet' : dias >= rojoDesde ? 'red' : dias >= naranjaDesde ? 'orange' : 'green';
+  return { dias, tono, fase: tono === 'violet' ? 'descartar' : tono === 'red' ? 'pasado' : tono === 'orange' ? 'atencion' : 'reciente' };
+}
+
+// Viales abiertos del compuesto, el más reciente primero. No filtra por fecha de descarte:
+// justamente cuando un vial se pasa de edad es cuando más hay que verlo.
+export function vialesEnUso(S, compoundId) {
+  return Object.values(S.viales)
+    .filter((v) => v.compoundId === compoundId && v.estado === 'en_uso')
+    .sort((a, b) => (b.fechaReconst || '').localeCompare(a.fechaReconst || ''));
 }
 
 export function vialesUsables(S, compoundId, fecha) {

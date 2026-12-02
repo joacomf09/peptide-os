@@ -1,10 +1,12 @@
 // views/viales.js — inventario: sellados / en uso / descartados; reconstitución, corrección, descarte.
 import { SOLVENTES, MOTIVOS_DESCARTE } from '../engine.js';
-import { agregarVial, reconstituirVial, corregirVial, descartarVial, sumarDias } from '../events.js';
+import { agregarVial, reconstituirVial, corregirVial, descartarVial, nuevoVial, sumarDias } from '../events.js';
 import { ajuste } from '../reducer.js';
 import { concentracion, sumarSolventes, mcgPorPuff, fmtMg, fmtMl, fmtMl3, fmtMcg, aNumero } from '../calc.js';
 import { diasEntre } from '../plan.js';
 import { esc, dot, badge, fechaCorta, numInput, formObj, copiar } from '../ui.js';
+import { chipEdadVial } from './comun.js';
+import { vialesEnUso } from '../plan.js';
 
 const UBIC = { heladera: 'Heladera', freezer: 'Freezer', ambiente: 'Ambiente' };
 
@@ -74,7 +76,7 @@ function cardVial(S, v, hoy, umbral) {
   const extra = v.estado !== 'descartado'
     ? `<button class="btn sm ghost" data-a="vial-corregir-form" data-vid="${v.vialId}">Corregir</button>
        <button class="btn sm ghost danger" data-a="vial-descartar-form" data-vid="${v.vialId}">Descartar</button>` : '';
-  return `<div class="card vial" data-vid="${v.vialId}"><div class="row">${badge(st.txt, st.tono)}<span class="sp"></span><span class="mono muted">#${v.vialId.slice(0, 4)}</span></div>${cuerpo}<div class="acts">${acts}${extra}</div></div>`;
+  return `<div class="card vial" data-vid="${v.vialId}"><div class="row">${badge(st.txt, st.tono)}${v.estado === 'en_uso' ? chipEdadVial(v, hoy) : ''}<span class="sp"></span><span class="mono muted">#${v.vialId.slice(0, 4)}</span></div>${cuerpo}<div class="acts">${acts}${extra}</div></div>`;
 }
 
 function filaSolvente(i, tipo = 'bac', mL = '') {
@@ -130,6 +132,31 @@ export const acciones = {
         <button class="btn" data-a="vial-reconst">Confirmar reconstitución</button>
       </form>`, { onInput: () => actualizarPrev(ctx, v) });
     box.querySelector('input[name=sol_ml]')?.focus();
+  },
+  'vial-nuevo'(el, ctx) {
+    const c = ctx.S.compuestos[el.dataset.cid];
+    if (!c) throw new Error('compuesto inexistente');
+    ctx.modal(formNuevoVial(ctx.S, c, ctx.hoy), { onInput: () => previewNuevoVial(ctx.S, c) });
+    previewNuevoVial(ctx.S, c);
+  },
+  async 'vial-nuevo-ok'(el, ctx) {
+    const form = el.closest('form');
+    const c = ctx.S.compuestos[form.dataset.cid];
+    const { o, reconst, descartar } = leerNuevoVial(form);
+    const nuevo = o.vialId === '__nuevo';
+    const sellado = nuevo ? null : ctx.S.viales[o.vialId];
+    if (!nuevo && sellado?.estado !== 'sellado') throw new Error('ese vial ya no está sellado');
+    const evs = nuevoVial(
+      { compoundId: c.compoundId, vialSellado: sellado, mgPorVial: o.mgPorVial },
+      reconst,
+      descartar.map((vialId) => ({ vialId, motivo: o.motivo || 'otro', notas: o.notas || '' })),
+    );
+    await ctx.emit(...evs);
+    const vialId = evs.find((e) => e.type === 'VIAL_RECONSTITUTE').payload.vialId;
+    const txt = etiqueta(ctx.S, ctx.S.viales[vialId]);
+    ctx.modal(`<h2>ETIQUETA DEL VIAL</h2><p>Escribila en el vial ahora. Si un vial no se puede identificar con certeza, la única opción es descartarlo.</p>
+      <div class="cuenta mono big-label">${esc(txt)}</div>
+      <div class="acts"><button class="btn" data-a="copiar" data-txt="${esc(txt)}">Copiar</button><button class="btn ghost" data-a="cerrar-modal">Listo</button></div>`);
   },
   'vial-solv-add'(el) {
     document.getElementById('solventes').insertAdjacentHTML('beforeend', filaSolvente(1));
@@ -200,6 +227,55 @@ export const acciones = {
     ctx.toast('Vial descartado');
   },
 };
+
+// Datos de partida del modal "nuevo vial": copia la receta del último vial reconstituido del compuesto.
+function recetaPrevia(S, compoundId) {
+  const prev = Object.values(S.viales)
+    .filter((v) => v.compoundId === compoundId && v.solventes)
+    .sort((a, b) => (b.fechaReconst || '').localeCompare(a.fechaReconst || ''))[0];
+  return prev || null;
+}
+
+function formNuevoVial(S, c, hoy) {
+  const sellados = Object.values(S.viales).filter((v) => v.compoundId === c.compoundId && v.estado === 'sellado');
+  const abiertos = vialesEnUso(S, c.compoundId);
+  const prev = recetaPrevia(S, c.compoundId);
+  const val = ajuste(S, 'validezPostReconstitucionDias');
+  const sols = prev?.solventes?.length ? prev.solventes : [{ tipo: 'bac', mL: '' }];
+  return `<h2>NUEVO VIAL · ${esc(c.nombre)}</h2>
+    <p class="hint">Reconstituye un vial nuevo dentro del mismo protocolo: la rutina y el ciclo siguen igual.</p>
+    <form class="form" data-cid="${c.compoundId}">
+      <label>Vial a abrir<select name="vialId">${sellados.map((v) => `<option value="${v.vialId}">#${esc(v.vialId.slice(0, 4))} · ${fmtMg(v.mgPorVial)} mg · ${UBIC[v.ubicacion] || v.ubicacion}</option>`).join('')}<option value="__nuevo" ${sellados.length ? '' : 'selected'}>Uno que no tengo cargado (ingresar)</option></select></label>
+      <label id="nv-mg" ${sellados.length ? 'hidden' : ''}>mg del vial nuevo${numInput('mgPorVial', prev?.mgPorVial ?? '')}</label>
+      <fieldset><legend>Solventes (en orden de agregado)${prev ? ' · copiados del vial anterior' : ''}</legend><div id="solventes">${sols.map((s, i) => filaSolvente(i, s.tipo, s.mL)).join('')}</div>
+        <button class="btn sm ghost" data-a="vial-solv-add">+ otro solvente</button></fieldset>
+      <div class="grid2"><label>Fecha<input name="fecha" type="date" value="${hoy}"></label>
+        <label>Validez (días)${numInput('validezDias', prev?.validezDias ?? val.value)}</label></div>
+      ${c.via === 'nasal' ? `<label>mL por puff del spray${numInput('mlPorPuff', prev?.mlPorPuff ?? '')}</label>` : ''}
+      ${abiertos.length ? `<fieldset><legend>${abiertos.length > 1 ? 'Viales abiertos' : 'Vial abierto'}</legend>
+        ${abiertos.map((v) => `<label class="inline"><input type="checkbox" name="descartar" value="${v.vialId}" checked> Descartar #${esc(v.vialId.slice(0, 4))} · ${chipEdadVial(v, hoy)}</label>`).join('')}
+        <label>Motivo<select name="motivo">${Object.entries(MOTIVOS_DESCARTE).map(([k, x]) => `<option value="${k}" ${k === 'otro' ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+        <label>Nota<input name="notas" value="Pérdida de efecto" autocomplete="off"></label>
+        <p class="hint">Si lo dejás abierto, la rutina sigue calculando con el vial más viejo: sus mL y mcg pueden no coincidir con el nuevo.</p></fieldset>` : ''}
+      <div class="cuenta mono" id="prev-reconst">—</div>
+      <button class="btn" data-a="vial-nuevo-ok">Confirmar nuevo vial</button>
+    </form>`;
+}
+
+function leerNuevoVial(form) {
+  const o = formObj(form);
+  return { o, reconst: leerReconst(form), descartar: [].concat(o.descartar || []) };
+}
+
+function previewNuevoVial(S, c) {
+  const form = document.querySelector('#modal form');
+  const out = document.getElementById('prev-reconst');
+  if (!form || !out) return;
+  const { o, reconst } = leerNuevoVial(form);
+  document.getElementById('nv-mg').hidden = o.vialId !== '__nuevo';
+  const v = o.vialId === '__nuevo' ? { mgPorVial: aNumero(o.mgPorVial) } : S.viales[o.vialId];
+  out.innerHTML = v?.mgPorVial > 0 ? previewReconst(S, v, reconst) : '<span class="err">falta los mg del vial</span>';
+}
 
 function actualizarPrev(ctx, v) {
   const form = document.querySelector('#modal form');

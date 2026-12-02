@@ -268,6 +268,22 @@ export function corregirVial(vial, targetEventId, campos, motivo, opts) {
   return crearEvento('VIAL_CORRECT', { vialId: vial.vialId, targetEventId, campos: c, motivo }, opts);
 }
 
+// Abre un vial nuevo dentro del mismo compuesto/protocolo: [ingresa si hace falta] + reconstituye
+// + [descarta los viales viejos]. Devuelve la lista de eventos en ese orden.
+//  vialSellado: vial del reducer (estado 'sellado'), o null para ingresar uno nuevo con `mgPorVial`.
+export function nuevoVial({ compoundId, vialSellado = null, mgPorVial, ubicacion = 'heladera' }, reconst, descartar = [], opts) {
+  const evs = [];
+  let vial = vialSellado;
+  if (!vial) {
+    const add = agregarVial({ compoundId, mgPorVial, ubicacion }, opts);
+    evs.push(add);
+    vial = { vialId: add.payload.vialId, mgPorVial: add.payload.mgPorVial, estado: 'sellado' };
+  }
+  evs.push(reconstituirVial(vial, reconst, opts));
+  for (const d of descartar) evs.push(descartarVial(d.vialId, d.motivo, d.notas || '', opts));
+  return evs;
+}
+
 export function descartarVial(vialId, motivo, notas = '', opts) {
   return crearEvento('VIAL_DISCARD', { vialId, motivo, notas }, opts);
 }
