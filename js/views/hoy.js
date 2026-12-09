@@ -3,7 +3,7 @@
 // ⏸ adelanta la pausa del ciclo; ▶ arranca un ciclo nuevo; ✎ corrige la fecha de inicio.
 import { DIAS_LARGOS, MESES } from '../engine.js';
 import { sumarDias, pausarCiclo, iniciarCiclo, corregirInicioCiclo, crearEvento, uuid, registrarDosis, detenerCompuesto, actualizarCompuesto } from '../events.js';
-import { dosisProgramadas, aDemanda, dosisRegistradas, alertasTodas, estadoRespaldo, protocoloVigente, semanaEnCurso, tramoPara, conflictos } from '../agenda.js';
+import { dosisProgramadas, aDemanda, dosisRegistradas, alertasTodas, estadoRespaldo, avisosDeFase, protocoloVigente, semanaEnCurso, tramoPara, conflictos } from '../agenda.js';
 import { estadoCiclo, diasEntre } from '../plan.js';
 import { esc, dot, badge, fechaCorta } from '../ui.js';
 import { vialDeReferencia, cantidadTxt, vialesLineaHtml } from './comun.js';
@@ -44,6 +44,7 @@ function tarjeta(S, hoy, c) {
     barra = `<div class="bar"><i class="green" style="width:${(e.dia / e.maxDias) * 100}%"></i></div>`;
     sub = `Pausa desde el ${fechaCorta(e.inicioPausa)} (${e.plan.pausaDias} d) · vuelve el ${fechaCorta(e.finPausa)}`;
     boton = `<button class="pp" data-a="pausa-ya" data-cid="${c.compoundId}" aria-label="Adelantar la pausa" title="Adelantar la pausa">⏸</button>`;
+    if (e.dia >= 2 && e.dia <= 3) sub = `<button class="btn sm ghost" data-a="dia1-hoy" data-cid="${c.compoundId}">Arranqué hoy → día 1 = hoy</button> ` + sub;
   } else if (e.fase === 'on') {
     linea = `${badge('ON', 'green')} <span class="mono">día ${e.dia} · sin plan de pausa</span>`;
   } else if (e.fase === 'pausa') {
@@ -130,12 +131,39 @@ export function render(ctx) {
       ${prog.length ? prog.map((d) => filaDosis(S, hoy, d)).join('') : '<div class="descanso">DÍA DE DESCANSO</div>'}
       ${extras.length ? `<div class="sub muted">También registraste: ${extras.map((d) => `${esc(S.compuestos[d.compoundId]?.nombre)} ${hora(d.ts)}`).join(' · ')}</div>` : ''}
     </section>
-    ${enCurso.length ? `<h2>PROTOCOLO EN CURSO</h2><div class="grid-curso">${enCurso.map((c) => tarjeta(S, hoy, c)).join('')}</div>` : ''}
+    ${enCurso.length ? `<h2>PROTOCOLO EN CURSO</h2><div class="grid-curso">${enCurso.map((c) => tarjeta(S, hoy, c)).join('')}</div>
+      <div class="acts"><button class="btn ghost sm" data-a="aj-ics-fases">📅 Avisos de cambios de fase al Calendario</button></div>` : ''}
     <h2>PRÓXIMOS DÍAS</h2>
     ${proximos.map(({ f, prog: p }) => `<section class="card dia">
       <div class="dia-head"><b>${fechaLarga(f)}</b></div>
       ${p.length ? p.map((d) => filaDosis(S, hoy, d)).join('') : '<div class="descanso">DÍA DE DESCANSO</div>'}
     </section>`).join('')}`;
+}
+
+function vistoEvento(S, key) {
+  const lista = [...new Set([...(S.settings.avisosVistos || []), key])].slice(-200);
+  return crearEvento('SETTINGS', { clave: 'avisosVistos', valor: lista });
+}
+
+// Mueve el día 1 del ciclo vigente (o del próximo) a `fecha`. Ciclo virtual → CYCLE_START real;
+// ciclo real → CYCLE_CORRECT. Opcionalmente marca un aviso como visto en el mismo paso.
+async function moverInicio(ctx, cid, fecha, key) {
+  const e = estadoCiclo(ctx.S, cid, ctx.hoy);
+  if (!e.ciclo) throw new Error('no hay ciclo para mover');
+  const evs = [e.ciclo.virtual
+    ? crearEvento('CYCLE_START', { cycleId: uuid(), compoundIds: [cid], tipo: 'on', fecha, plan: e.ciclo.plan, notas: 'inicio confirmado' })
+    : corregirInicioCiclo(e.ciclo.cycleId, { fecha, motivo: 'inicio confirmado' })];
+  if (key) evs.push(vistoEvento(ctx.S, key));
+  await ctx.emit(...evs);
+  // El cambio de fase que genera la fecha nueva ya lo decidió el usuario: no avisarlo de nuevo.
+  const nuevos = avisosDeFase(ctx.S, ctx.hoy).filter((a) => a.compoundId === cid);
+  if (nuevos.length) {
+    const lista = [...new Set([...(ctx.S.settings.avisosVistos || []), ...nuevos.map((a) => a.key)])].slice(-200);
+    await ctx.emit(crearEvento('SETTINGS', { clave: 'avisosVistos', valor: lista }));
+  }
+  const n = estadoCiclo(ctx.S, cid, ctx.hoy);
+  const nom = ctx.S.compuestos[cid].nombre;
+  ctx.toast(n.fase === 'on' ? `${nom}: día ${n.dia} de ${n.maxDias}` : n.fase === 'futuro' ? `${nom}: día 1 el ${fechaCorta(n.inicio)}` : n.fase === 'pausa' ? `${nom}: ya estás en pausa (día ${n.diaPausa})` : 'Inicio guardado');
 }
 
 function planLinea(plan, desde) {
@@ -200,24 +228,27 @@ export const acciones = {
   'inicio-editar'(el, ctx) {
     const c = ctx.S.compuestos[el.dataset.cid];
     const e = estadoCiclo(ctx.S, c.compoundId, ctx.hoy);
+    const chip = (f, l) => `<button class="fbtn" data-a="inicio-chip" data-f="${f}">${l}</button>`;
     ctx.modal(`<h2>INICIO DEL CICLO · ${esc(c.nombre)}</h2>
-      <p class="hint">${e.estimado ? 'La fecha actual es estimada: el primer día que el compuesto estuvo cargado en la app.' : e.auto ? 'Este ciclo arrancó solo al terminar la pausa anterior.' : 'Corrige la fecha de inicio de este ciclo.'} Fases, semanas y pausa se recalculan desde la fecha nueva.</p>
-      <form class="form" data-cid="${c.compoundId}"><label>¿Qué día empezaste?<input type="date" name="fecha" value="${e.ciclo.fecha}" max="${ctx.hoy}"></label>
-      <button class="btn" data-a="inicio-ok">Guardar</button></form>`);
+      <p class="hint">${e.estimado ? 'La fecha actual es estimada (primer día cargado en la app).' : e.auto ? 'Este ciclo arrancó solo al terminar la pausa anterior.' : 'Corrige la fecha de inicio de este ciclo.'} Fases, semanas y pausa se recalculan desde la fecha nueva. Podés elegir una fecha futura si vas a arrancar más adelante.</p>
+      <form class="form" data-cid="${c.compoundId}">
+        <div class="filtros">${chip(sumarDias(ctx.hoy, -1), 'Ayer')}${chip(ctx.hoy, 'Hoy')}${chip(sumarDias(ctx.hoy, 1), 'Mañana')}</div>
+        <label>Día 1 del ciclo<input type="date" name="fecha" value="${e.ciclo.fecha}" max="${sumarDias(ctx.hoy, 90)}"></label>
+        <button class="btn" data-a="inicio-ok">Guardar</button></form>`);
   },
+  'inicio-chip'(el) { const f = el.closest('form'); f.elements.fecha.value = el.dataset.f; f.querySelectorAll('[data-a="inicio-chip"]').forEach((b) => b.classList.toggle('on', b === el)); },
   async 'inicio-ok'(el, ctx) {
     const form = el.closest('form');
     const fecha = form.elements.fecha.value;
-    if (!fecha || fecha > ctx.hoy) throw new Error('fecha inválida');
-    const cid = form.dataset.cid;
-    const e = estadoCiclo(ctx.S, cid, ctx.hoy);
-    const ev = e.ciclo.virtual
-      ? crearEvento('CYCLE_START', { cycleId: uuid(), compoundIds: [cid], tipo: 'on', fecha, plan: e.ciclo.plan, notas: 'inicio confirmado' })
-      : corregirInicioCiclo(e.ciclo.cycleId, { fecha, motivo: 'inicio confirmado' });
-    await ctx.emit(ev);
+    if (!fecha || fecha > sumarDias(ctx.hoy, 90)) throw new Error('fecha inválida');
+    await moverInicio(ctx, form.dataset.cid, fecha);
     ctx.cerrarModal();
-    const n = estadoCiclo(ctx.S, cid, ctx.hoy);
-    ctx.toast(n.fase === 'on' ? `Día ${n.dia} de ${n.maxDias}` : n.fase === 'pausa' ? `Ya estás en pausa (día ${n.diaPausa})` : 'Inicio guardado');
+  },
+  async 'dia1-hoy'(el, ctx) {
+    await moverInicio(ctx, el.dataset.cid, ctx.hoy, el.dataset.key);
+  },
+  async 'aviso-visto'(el, ctx) {
+    await ctx.emit(vistoEvento(ctx.S, el.dataset.key));
   },
 
   // Un toque: registra la dosis a demanda con el vial en uso y el sitio sugerido.

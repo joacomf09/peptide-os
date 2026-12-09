@@ -62,6 +62,13 @@ export function cicloVigente(S, compoundId, hoy) {
       if (desde > hoy) return c; // arranque futuro según el protocolo
     } else return null;
   }
+  // Si el ciclo vigente ya terminó y hay uno real programado más adelante (p. ej. el usuario corrió
+  // el inicio a mañana), se muestra ese como próximo en vez de inventar un ciclo automático.
+  const proxReal = (desdeFecha) => lista.find((x) => x.fecha > desdeFecha && x.fecha > hoy);
+  if (c.plan) {
+    const f0 = fechasCiclo(c);
+    if (f0.finPausa && hoy >= f0.finPausa && proxReal(c.fecha)) return proxReal(c.fecha);
+  }
   // Rollover solo para compuestos activos cuyo plan se repite (plan.repetir !== false).
   if (comp?.estado !== 'activo' || !c.plan || c.plan.repetir === false) return c;
   const total = (c.plan.onDiasMax ?? c.plan.onDias) + c.plan.pausaDias;
@@ -72,6 +79,7 @@ export function cicloVigente(S, compoundId, hoy) {
     if (!f.finPausa || hoy < f.finPausa) break;
     const sig = lista.find((x) => x.fecha > c.fecha && x.fecha <= hoy);
     if (sig) { c = sig; continue; }
+    if (proxReal(c.fecha)) return proxReal(c.fecha);
     c = { cycleId: `auto-${compoundId}-${f.finPausa}`, compoundIds: [compoundId], tipo: 'on', fecha: f.finPausa, plan: c.plan, fin: null, virtual: true, auto: true };
   }
   return c;
@@ -147,9 +155,6 @@ export function alertas(S, hoy, { umbralVencDias = DEFAULTS.alertaVencimientoDia
     if (e.fase === 'futuro' && e.empiezaEn === 1 && sinVialManana) {
       out.push({ nivel: 'ambar', tipo: 'preparar_vial', compoundId: id, texto: `${n}: arranca mañana. Esta noche prepará el vial.` });
     }
-    if (e.fase === 'on' && e.auto && e.dia === 1) {
-      out.push({ nivel: 'info', tipo: 'ciclo_nuevo', compoundId: id, texto: `${n}: terminó la pausa, hoy arranca un nuevo ciclo ON.${vialesUsables(S, id, hoy).length ? '' : ' Prepará el vial.'}` });
-    }
     if (e.fase === 'pausa_terminada' && e.diasDesde <= 30) {
       out.push({ nivel: 'info', tipo: 'pausa_terminada', compoundId: id, accion: 'empezar', texto: `${n}: terminó la pausa de ${e.plan.pausaDias} días. ¿Empezamos de nuevo?` });
     }
@@ -215,4 +220,39 @@ export function icsCiclo(compuesto, ciclo, now = new Date()) {
   });
   lines.push('END:VCALENDAR');
   return lines.join('\r\n') + '\r\n';
+}
+
+// Cambios de fase en un rango de fechas (incluye ciclos automáticos y estimados).
+// tipo: 'inicio_on' | 'inicio_pausa'. `key` estable para marcar como visto y para el .ics.
+export function cambiosDeFase(S, desde, hasta) {
+  const out = [];
+  for (const c of Object.values(S.compuestos)) {
+    if (c.estado === 'archivado' || c.estado === 'freezer') continue;
+    let prev = estadoCiclo(S, c.compoundId, sumarDias(desde, -1)).fase;
+    for (let f = desde; f <= hasta; f = sumarDias(f, 1)) {
+      const e = estadoCiclo(S, c.compoundId, f);
+      if (e.fase === 'on' && prev !== 'on') out.push({ compoundId: c.compoundId, nombre: c.nombre, fecha: f, tipo: 'inicio_on', key: `${c.compoundId}:on:${f}`, estado: e });
+      if (e.fase === 'pausa' && prev === 'on') out.push({ compoundId: c.compoundId, nombre: c.nombre, fecha: f, tipo: 'inicio_pausa', key: `${c.compoundId}:pausa:${f}`, estado: e });
+      prev = e.fase;
+    }
+  }
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nombre.localeCompare(b.nombre));
+}
+
+// .ics con todos los cambios de fase de los próximos N días: alarma 20:00 del día anterior y 09:00 del día.
+export function icsCambiosDeFase(S, hoy, dias = 120, now = new Date()) {
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PEPTIDE OS//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:PEPTIDE OS'];
+  const cambios = cambiosDeFase(S, sumarDias(hoy, 1), sumarDias(hoy, dias));
+  for (const c of cambios) {
+    const titulo = c.tipo === 'inicio_on' ? `${c.nombre}: día 1 del ciclo ON` : `${c.nombre}: empieza la pausa (${c.estado.plan?.pausaDias ?? '?'} d)`;
+    const texto = c.tipo === 'inicio_on' ? 'Si no arrancás hoy, corregí el inicio en PEPTIDE OS (Hoy → Inicio ✎).' : 'Desde hoy no hay dosis de este compuesto.';
+    lines.push('BEGIN:VEVENT', `UID:${c.key.replace(/:/g, '-')}@peptide-os`, `DTSTAMP:${stamp}`,
+      `DTSTART:${icsLocal(c.fecha, '09:00')}`, 'DURATION:PT15M', `SUMMARY:${icsEsc(titulo)}`, `DESCRIPTION:${icsEsc(texto)}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc('Mañana: ' + titulo)}`, 'TRIGGER:-PT13H', 'END:VALARM',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(titulo)}`, 'TRIGGER:PT0M', 'END:VALARM',
+      'END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  return { ics: lines.join('\r\n') + '\r\n', n: cambios.length };
 }

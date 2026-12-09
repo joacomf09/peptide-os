@@ -141,3 +141,37 @@ test('agenda · respaldo: sin respaldo con datos = rojo; días desde el último'
   eq(A.estadoRespaldo(b.S(), '2026-11-27').dias, 5); eq(A.estadoRespaldo(b.S(), '2026-11-27').nivel, 'ambar');
   eq(A.estadoRespaldo(b.S(), '2026-11-23').nivel, 'ok');
 });
+
+test('agenda · avisos de fase: aparecen 3 días, "visto" los oculta, mover inicio a hoy', async () => {
+  const P = await import('../plan.js');
+  const b = base();
+  const id = b.push(E.definirCompuesto({ nombre: 'D', via: 'sc', color: '#123456', ficha: { plan: { onDias: 10, pausaDias: 10 } } })).payload.compoundId;
+  b.push(E.definirProtocolo(id, { modo: 'fijo', diasSemana: [0, 1, 2, 3, 4, 5, 6], horario: '22:00', effectiveFrom: '2026-11-18', tramos: [{ desdeSemana: 1, cantidad: { amount: 100, unit: 'mcg' } }] }));
+  // ciclo estimado 18/11 → pausa 28/11 → nuevo ON automático 08/12
+  const cambios = P.cambiosDeFase(b.S(), '2026-11-27', '2026-12-09').map((c) => `${c.tipo}@${c.fecha}`);
+  eq(cambios.join(','), 'inicio_pausa@2026-11-28,inicio_on@2026-12-08');
+  const av = A.avisosDeFase(b.S(), '2026-12-09');
+  eq(av.length, 1); truthy(av[0].texto.includes('ayer')); eq(av[0].acciones[0].a, 'dia1-hoy');
+  eq(A.avisosDeFase(b.S(), '2026-12-12').length, 0, 'después de 3 días ya no');
+  b.push(E.crearEvento('SETTINGS', { clave: 'avisosVistos', valor: [av[0].key] }));
+  eq(A.avisosDeFase(b.S(), '2026-12-09').length, 0, 'visto');
+  // mover el día 1 a hoy: el ciclo automático se materializa con fecha nueva
+  b.push(E.crearEvento('SETTINGS', { clave: 'avisosVistos', valor: [] }));
+  b.push(E.crearEvento('CYCLE_START', { cycleId: 'c1', compoundIds: [id], tipo: 'on', fecha: '2026-12-09', plan: { onDias: 10, pausaDias: 10 } }));
+  eq(P.estadoCiclo(b.S(), id, '2026-12-09').dia, 1);
+  eq(P.estadoCiclo(b.S(), id, '2026-12-08').fase, 'futuro', 'antes del primer ciclo real: próximo');
+});
+
+test('agenda · correr el inicio a mañana: hoy figura como próximo', async () => {
+  const P = await import('../plan.js');
+  const b = base();
+  const id = b.push(E.definirCompuesto({ nombre: 'M', via: 'sc', color: '#123456', ficha: { plan: { onDias: 10, pausaDias: 10 } } })).payload.compoundId;
+  const c = b.push(E.iniciarCiclo(b.S().compuestos[id], { fecha: '2026-11-18' }));
+  b.push(E.crearEvento('CYCLE_START', { cycleId: 'auto-real', compoundIds: [id], tipo: 'on', fecha: '2026-12-10', plan: { onDias: 10, pausaDias: 10 } }));
+  const e = P.estadoCiclo(b.S(), id, '2026-12-09');
+  eq(e.fase, 'futuro', 'no inventa un ciclo automático si hay uno real programado'); eq(e.empiezaEn, 1);
+  eq(P.estadoCiclo(b.S(), id, '2026-12-10').dia, 1);
+  const { n } = P.icsCambiosDeFase(b.S(), '2026-12-09', 30, new Date('2026-12-09T10:00:00Z'));
+  eq(n, 3, 'ON 10/12, pausa 20/12 y nuevo ON 30/12');
+  void c;
+});

@@ -30,7 +30,8 @@ export function avisosHtml(lista) {
     <div class="aviso ${a.nivel}">
       <span>${esc(a.texto)}</span>
       ${a.accion === 'empezar' ? `<button class="btn sm" data-a="ciclo-preview" data-cid="${a.compoundId}">Empezar</button>` : ''}
-      ${a.compoundId && !a.accion ? `<a class="lnk" href="#compuestos/${a.compoundId}">ver</a>` : ''}
+      ${(a.acciones || []).map((x) => `<button class="btn sm ${x.a === 'aviso-visto' ? 'ghost' : ''}" data-a="${x.a}" data-cid="${a.compoundId}" data-key="${esc(a.key || '')}">${esc(x.label)}</button>`).join('')}
+      ${a.compoundId && !a.accion && !a.acciones ? `<a class="lnk" href="#compuestos/${a.compoundId}">ver</a>` : ''}
     </div>`).join('')}</section>`;
 }
 

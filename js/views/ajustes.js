@@ -2,6 +2,7 @@
 import { DEFAULTS, JERINGAS } from '../engine.js';
 import { crearEvento, fechaLocal } from '../events.js';
 import { estadoRespaldo } from '../agenda.js';
+import { icsCambiosDeFase } from '../plan.js';
 import { esc, numInput, fechaHora, compartirArchivo, formObj } from '../ui.js';
 import { aNumero } from '../calc.js';
 
@@ -24,6 +25,13 @@ export function render(ctx) {
       </div>
       <p class="hint">El import suma lo nuevo (deduplica por id): importar dos veces el mismo archivo no duplica nada. Sirve también para cargar los archivos del repo privado de datos.</p>
       <p class="hint">Almacenamiento persistente: ${ctx.persistente ? '✓ concedido' : 'no concedido (Safari puede purgar)'}</p>
+    </section>
+    <section class="card blk"><h3>AVISOS</h3>
+      <p class="hint">Una app web en iPhone no puede mandar notificaciones por sí sola. Hay dos formas de que te enteres sin abrirla:</p>
+      <p><b>1. Calendario:</b> agrega a tu Calendario cada día 1 de ciclo y cada inicio de pausa de los próximos 120 días, con alarma a las 20:00 del día anterior y a las 09:00 del día. Si adelantás una pausa o corrés un inicio, volvé a agendar (los eventos se reemplazan por id; si ves duplicados, borrá los viejos).</p>
+      <div class="acts"><button class="btn" data-a="aj-ics-fases">📅 Agendar cambios de fase</button></div>
+      <p><b>2. Número en el ícono:</b> muestra cuántos cambios de fase tenés sin ver (y los de mañana). iOS lo actualiza solo al abrir la app.</p>
+      <div class="acts"><button class="btn ghost" data-a="aj-badge">${typeof Notification !== 'undefined' && Notification.permission === 'granted' ? '✓ Activado' : 'Activar número en el ícono'}</button></div>
     </section>
     <section class="card blk"><h3>PARÁMETROS</h3>
       <form class="form" id="aj-form">
@@ -67,6 +75,18 @@ export const acciones = {
     ctx.toast('Parámetros guardados');
   },
   'aj-buscar'(el, ctx) { ctx.buscarActualizacion(); },
+  async 'aj-ics-fases'(el, ctx) {
+    const { ics, n } = icsCambiosDeFase(ctx.S, ctx.hoy, 120);
+    if (!n) return ctx.toast('No hay cambios de fase en los próximos 120 días', 'err');
+    await compartirArchivo(`peptide-os-fases-${fechaLocal().replace(/-/g, '')}.ics`, ics, 'text/calendar');
+    ctx.toast(`${n} cambios de fase listos para el Calendario`);
+  },
+  async 'aj-badge'(el, ctx) {
+    if (typeof Notification === 'undefined' || !('setAppBadge' in navigator)) return ctx.toast('Este navegador no soporta el número en el ícono. En iPhone: instalada desde el ícono e iOS 16.4 o superior.', 'err');
+    const r = await Notification.requestPermission();
+    ctx.toast(r === 'granted' ? 'Activado' : 'Permiso denegado (se cambia en Ajustes del iPhone → Notificaciones)', r === 'granted' ? 'ok' : 'err');
+    ctx.render();
+  },
   async 'aj-export-estado'(el, ctx) {
     const S = ctx.S;
     const estado = {

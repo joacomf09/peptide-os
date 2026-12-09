@@ -96,7 +96,7 @@ test('plan · alertas: pausa mañana, fin de pausa + preparar vial, pausa termin
   truthy(tipos('2026-11-23').includes('ventana_pausa'));
   const a = P.alertas(S(), '2026-12-12').find((x) => x.tipo === 'fin_pausa_manana');
   truthy(a && a.texto.includes('prepará el vial'), 'sin vial → preparar');
-  truthy(tipos('2026-12-13').includes('ciclo_nuevo'));
+  truthy(!tipos('2026-12-13').includes('ciclo_nuevo'), 'reemplazado por avisos de fase (agenda)');
   truthy(!tipos('2026-11-05').includes('sin_vial'), 'sin historial de viales no molesta con alertas de vial');
 });
 

@@ -262,3 +262,5 @@ input.w3 { width: 56px !important; }
 .dose-row .d-ok { display: block; }
 @media (max-width: 420px) { .dose-row { grid-template-columns: 40px 10px 1fr auto; } }
 .pp.stop { border-color: var(--red); background: rgba(255, 77, 109, .1); color: var(--red); margin-left: 8px; }
+.aviso.fase { border-color: var(--green); background: rgba(0, 255, 163, .08); flex-wrap: wrap; }
+.aviso.fase span { font-weight: 600; min-width: 60%; }

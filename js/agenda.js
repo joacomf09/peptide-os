@@ -8,7 +8,7 @@
 //    Si nunca tuvo ciclos, la semana se cuenta desde effectiveFrom del protocolo.
 //  - El tramo aplicable es el último con desdeSemana ≤ semana (escalada).
 
-import { estadoCiclo, ciclosDe, alertas, diasEntre } from './plan.js';
+import { estadoCiclo, ciclosDe, alertas, diasEntre, cambiosDeFase } from './plan.js';
 import { sumarDias, fechaLocal } from './events.js';
 import { UNIDADES, DEFAULTS } from './engine.js';
 import { aNumero } from './calc.js';
@@ -206,6 +206,28 @@ export function alertasTodas(S, hoy) {
     const reg = d.conflictos.filter((x) => x.tipo === 'registrada');
     if (!d.hecha && reg.length) out.push({ nivel: 'rojo', tipo: 'conflicto', compoundId: d.compoundId, texto: `${d.nombre} está programado hoy, pero ya registraste ${reg.map((x) => x.nombre).join(', ')}: tu regla dice no combinarlos el mismo día` });
   }
-  const orden = { rojo: 0, ambar: 1, info: 2 };
+  out.push(...avisosDeFase(S, hoy));
+  const orden = { fase: 0, rojo: 1, ambar: 2, info: 3 };
   return out.sort((a, b) => orden[a.nivel] - orden[b.nivel]);
+}
+
+// Cambios de fase de los últimos 3 días + hoy que el usuario todavía no marcó como vistos.
+// Quedan arriba de todo en Hoy hasta tocar "Visto" (o corregir el inicio).
+export function avisosDeFase(S, hoy) {
+  const vistos = new Set(S.settings.avisosVistos || []);
+  const fmt = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}`;
+  return cambiosDeFase(S, sumarDias(hoy, -3), hoy).filter((c) => !vistos.has(c.key)).map((c) => {
+    const dias = diasEntre(c.fecha, hoy);
+    const cuando = dias === 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días (${fmt(c.fecha)})`;
+    const esOn = c.tipo === 'inicio_on';
+    return {
+      nivel: 'fase', tipo: 'cambio_fase', compoundId: c.compoundId, key: c.key,
+      texto: esOn ? `${c.nombre}: ${dias === 0 ? 'hoy es el día 1' : `el día 1 del ciclo fue ${cuando}`}. ${dias > 0 ? '¿Arrancaste?' : ''}`.trim()
+        : `${c.nombre}: ${dias === 0 ? 'hoy empieza' : `empezó ${cuando}`} la pausa.`,
+      acciones: [
+        ...(esOn && dias > 0 ? [{ a: 'dia1-hoy', label: 'Día 1 = hoy' }] : []),
+        { a: 'aviso-visto', label: esOn && dias > 0 ? 'Sí, arranqué' : 'Visto' },
+      ],
+    };
+  });
 }

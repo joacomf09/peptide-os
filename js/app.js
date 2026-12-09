@@ -1,9 +1,11 @@
 // app.js — arranque, router de vistas, despacho de acciones, actualización y respaldo.
 // Sin lógica de dominio. APP_VERSION = lo que está corriendo; version.json = lo publicado.
-export const APP_VERSION = '0.2.3';
+export const APP_VERSION = '0.2.4';
 
 import * as storage from './storage.js';
 import { replay } from './reducer.js';
+import { avisosDeFase } from './agenda.js';
+import { cambiosDeFase } from './plan.js';
 import { fechaLocal, crearEvento, isoLocal } from './events.js';
 import { toast, modal, cerrarModal, esc, compartirArchivo } from './ui.js';
 import * as vHoy from './views/hoy.js';
@@ -77,10 +79,23 @@ function render() {
     main.innerHTML = `<div class="card error"><b>Error al dibujar la vista</b><pre>${esc(e.stack || e.message)}</pre></div>`;
   }
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.v === ctx.ruta.vista));
+  actualizarBadge();
   const nErr = ctx.S.errores.length;
   const eb = document.getElementById('err-badge');
   eb.hidden = nErr === 0;
   eb.textContent = `${nErr} error${nErr === 1 ? '' : 'es'}`;
+}
+
+// Número en el ícono (iOS 16.4+ instalada, con permiso de notificaciones): cambios de fase sin ver
+// + los de mañana. Solo se actualiza cuando la app se abre: iOS no deja recalcularlo en segundo plano.
+function actualizarBadge() {
+  if (!('setAppBadge' in navigator)) return;
+  try {
+    const manana = new Date(Date.now() + 86400000);
+    const fm = `${manana.getFullYear()}-${String(manana.getMonth() + 1).padStart(2, '0')}-${String(manana.getDate()).padStart(2, '0')}`;
+    const n = avisosDeFase(ctx.S, ctx.hoy).length + cambiosDeFase(ctx.S, fm, fm).length;
+    (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  } catch { /* sin soporte */ }
 }
 
 function tabs() {
