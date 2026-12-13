@@ -193,8 +193,7 @@ function ficha(ctx, id) {
          <p class="mono">${e.enVentana ? `Mínimo cumplido (${e.minDias} d). ` : ''}Pausa desde el ${fechaCorta(e.inicioPausa)} hasta el ${fechaCorta(sumarDias(e.finPausa, -1))}.</p>`;
     estado += `<p class="hint">Inicio ${fechaCorta(e.ciclo.fecha)}${e.estimado ? ' (estimado)' : e.auto ? ' (automático)' : ''} · <button class="lnk-btn" data-a="inicio-editar" data-cid="${id}">corregir ✎</button></p>
       ${e.ciclo.reiniciar === false && e.ciclo.fin ? `<p class="aviso ambar">⏹ Último día de aplicación: <b>${fechaCorta(sumarDias(e.ciclo.fin, -1))}</b>. Después, descanso de ${e.plan.pausaDias} d sin reinicio automático.</p>` : ''}
-      <div class="acts">${e.plan ? `<button class="btn" data-a="fin-vial" data-cid="${id}">✋ Terminé el vial / paro el ciclo</button>` : ''}
-      ${e.plan ? `<button class="btn ghost" data-a="pausa-ya" data-cid="${id}">⏸ Adelantar la pausa</button>` : ''}
+      <div class="acts">${e.plan ? `<button class="btn" data-a="fin-vial" data-cid="${id}">⏸ Pausar / terminé el vial</button>` : ''}
       ${e.plan && !e.virtual ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>` : ''}</div>`;
   } else if (e.fase === 'pausa') {
     estado = `<p class="big">Descanso · día ${e.diaPausa} de ${e.pausaDias}</p>
@@ -313,17 +312,17 @@ export const acciones = {
     if (e.fase !== 'on' || !e.plan) throw new Error('no hay un ciclo ON con plan');
     const enUso = Object.values(ctx.S.viales).filter((v) => v.compoundId === c.compoundId && v.estado === 'en_uso');
     const chip = (f, l) => `<button class="fbtn ${f === ctx.hoy ? 'on' : ''}" data-a="fin-chip" data-f="${f}">${l}</button>`;
-    ctx.modal(`<h2>✋ TERMINÉ EL VIAL · ${esc(c.nombre)}</h2>
+    ctx.modal(`<h2>⏸ PAUSAR / TERMINÉ EL VIAL · ${esc(c.nombre)}</h2>
       <form class="form" data-live="fin-prev" data-cid="${c.compoundId}">
         <label>Último día de aplicación<input type="date" name="ultimo" value="${ctx.hoy}" min="${e.ciclo.fecha}"></label>
         <div class="filtros">${chip(ctx.hoy, 'Hoy')}${chip(sumarDias(ctx.hoy, 1), 'Mañana')}${chip(sumarDias(ctx.hoy, 2), 'Pasado')}</div>
         ${enUso.length ? `<label class="chk"><input type="checkbox" name="agotado" value="1" checked>Marcar como agotado el vial en uso (reconstituido ${enUso.map((v) => fechaCorta(v.fechaReconst)).join(', ')}) <span class="muted">· si el último día es futuro, se marca ese día desde Viales</span></label>` : ''}
         <div class="cuenta" id="fin-prev">${previewFin(c, e, ctx.hoy, ctx.hoy)}</div>
-        <div class="acts">
-          <button class="btn danger" data-a="fin-parar">⏹ Parar el ciclo</button>
-          <button class="btn ghost" data-a="vial-nuevo" data-cid="${c.compoundId}">🧪 Abrir vial nuevo y seguir</button>
+        <div class="opciones">
+          ${c.estado === 'activo' && e.plan.repetir !== false ? `<button class="opcion" data-a="fin-pausar"><b>⏸ Pausar</b><span>Descanso y <b>vuelve sola</b> al terminarlo. Para seguir el protocolo como siempre.</span></button>` : ''}
+          <button class="opcion danger" data-a="fin-parar"><b>⏹ Parar el ciclo</b><span>Descanso y <b>no vuelve sola</b>. La barra se pone verde y te avisa cuando podés empezar. Para viajes o cortes.</span></button>
+          <button class="opcion" data-a="vial-nuevo" data-cid="${c.compoundId}"><b>🧪 Vial nuevo y sigo</b><span>Reconstituís otro vial; el ciclo sigue igual.</span></button>
         </div>
-        <p class="hint"><b>Parar el ciclo</b>: después del último día empieza el descanso y <b>no</b> arranca solo otro ciclo; cuando la barra se pone verde te avisa que ya podés empezar. <b>Abrir vial nuevo</b>: el ciclo sigue como estaba.</p>
       </form>`);
   },
   'fin-chip'(el, ctx) {
@@ -339,17 +338,19 @@ export const acciones = {
     const out = document.getElementById('fin-prev');
     if (out && u) out.innerHTML = u < e.ciclo.fecha ? '<span class="err">El último día no puede ser anterior al inicio del ciclo.</span>' : previewFin(c, e, u, ctx.hoy);
   },
-  async 'fin-parar'(el, ctx) {
+  'fin-pausar'(el, ctx) { return acciones['fin-parar'](el, ctx, null, true); },
+  async 'fin-parar'(el, ctx, _ev, reiniciar = false) {
     const form = el.closest('form');
     const cid = form.dataset.cid;
     const e = estadoCiclo(ctx.S, cid, ctx.hoy);
     const ultimoDia = form.elements.ultimo.value;
     const agotar = form.elements.agotado?.checked && ultimoDia <= ctx.hoy;
     const vialesAgotados = agotar ? Object.values(ctx.S.viales).filter((v) => v.compoundId === cid && v.estado === 'en_uso').map((v) => v.vialId) : [];
-    await ctx.emit(...finalizarCiclo(e.ciclo, { ultimoDia, reiniciar: false, vialesAgotados }));
+    await ctx.emit(...finalizarCiclo(e.ciclo, { ultimoDia, reiniciar, vialesAgotados, motivo: reiniciar ? 'pausa' : 'paro el ciclo' }));
     ctx.cerrarModal();
     const d = descanso(estadoCiclo(ctx.S, cid, sumarDias(ultimoDia, 1)));
-    ctx.toast(`Ciclo parado. Descanso hasta el ${d ? fechaCorta(sumarDias(d.desdeRec, -1)) : '—'}${form.elements.agotado?.checked && !agotar ? ' · marcá el vial agotado ese día' : ''}`);
+    const hasta = d ? fechaCorta(sumarDias(d.desdeRec, -1)) : '—';
+    ctx.toast(`${reiniciar ? `Pausa: vuelve sola el ${d ? fechaCorta(d.desdeRec) : '—'}` : `Ciclo parado. Descanso hasta el ${hasta}`}${form.elements.agotado?.checked && !agotar ? ' · marcá el vial agotado ese día' : ''}`);
   },
   'comp-filtro'(el, ctx) { ctx._filtroComp = el.dataset.f; ctx.render(); },
   async 'comp-estado'(el, ctx) {

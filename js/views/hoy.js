@@ -45,7 +45,8 @@ function tarjeta(S, hoy, c) {
     sub = e.ciclo.reiniciar === false || e.plan.repetir === false || c.estado !== 'activo'
       ? `⏹ Último día ${fechaCorta(sumarDias(e.inicioPausa, -1))} · descanso ${e.plan.pausaDias} d · podés retomar desde el ${fechaCorta(e.finPausa)}`
       : `Pausa desde el ${fechaCorta(e.inicioPausa)} (${e.plan.pausaDias} d) · vuelve el ${fechaCorta(e.finPausa)}`;
-    boton = `<button class="pp" data-a="pausa-ya" data-cid="${c.compoundId}" aria-label="Adelantar la pausa" title="Adelantar la pausa">⏸</button>`;
+    // Un solo punto de entrada: abre la MISMA hoja que la ficha (pausar / parar / vial nuevo).
+    boton = `<button class="pp" data-a="fin-vial" data-cid="${c.compoundId}" aria-label="Pausar o terminar el vial" title="Pausar o terminar el vial">⏸</button>`;
     if (e.dia >= 2 && e.dia <= 3) sub = `<button class="btn sm ghost" data-a="dia1-hoy" data-cid="${c.compoundId}">Arranqué hoy → día 1 = hoy</button> ` + sub;
   } else if (e.fase === 'on') {
     linea = `${badge('ON', 'green')} <span class="mono">día ${e.dia} · sin plan de pausa</span>`;
@@ -79,8 +80,7 @@ function tarjeta(S, hoy, c) {
       if (!linea) linea = `${badge('A DEMANDA', 'muted')}`;
     }
   }
-  const stop = c.estado === 'activo' && (e.fase === 'on' || e.fase === 'pausa') && e.plan
-    ? `<button class="pp stop" data-a="stop" data-cid="${c.compoundId}" aria-label="Detener" title="Detener: no se reinicia">⏹</button>` : '';
+  const stop = ''; // v0.2.6: ⏹ se unificó en la hoja de ⏸ (Parar el ciclo)
   if (c.estado === 'detenido') {
     boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Retomar" title="Retomar">▶</button>`;
     sub = e.fase === 'pausa' ? `Detenido · la pausa termina el ${fechaCorta(sumarDias(e.finPausa, -1))}` : 'Detenido · no se reinicia';
@@ -94,7 +94,7 @@ function tarjeta(S, hoy, c) {
     <div class="row"><a href="#compuestos/${c.compoundId}" class="nm">${dot(c.color)}<b>${esc(c.nombre)}</b></a><span class="sp"></span>${boton}${stop}</div>
     ${linea ? `<div class="row fase">${linea}</div>` : ''}
     ${barra}
-    <div class="row vial-row">${vialesLineaHtml(S, c.compoundId, hoy)}<span class="sp"></span><button class="btn sm ghost" data-a="vial-nuevo" data-cid="${c.compoundId}">🧪 Nuevo vial</button></div>
+    <div class="row vial-row">${vialesLineaHtml(S, c.compoundId, hoy)}</div>
     ${sub || inicio ? `<div class="sub-l muted small">${sub}${sub && inicio ? ' · ' : ''}${inicio}</div>` : ''}
     ${demanda}
   </div>`;
