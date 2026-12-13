@@ -69,8 +69,9 @@ export function cicloVigente(S, compoundId, hoy) {
     const f0 = fechasCiclo(c);
     if (f0.finPausa && hoy >= f0.finPausa && proxReal(c.fecha)) return proxReal(c.fecha);
   }
-  // Rollover solo para compuestos activos cuyo plan se repite (plan.repetir !== false).
-  if (comp?.estado !== 'activo' || !c.plan || c.plan.repetir === false) return c;
+  // Rollover solo para compuestos activos cuyo plan se repite (plan.repetir !== false) y cuyo
+  // ciclo no se cerró con "paro el ciclo" (reiniciar:false).
+  if (comp?.estado !== 'activo' || !c.plan || c.plan.repetir === false || c.reiniciar === false) return c;
   const total = (c.plan.onDiasMax ?? c.plan.onDias) + c.plan.pausaDias;
   if (!(total > 0)) return c;
   let guard = 0;
@@ -80,6 +81,7 @@ export function cicloVigente(S, compoundId, hoy) {
     const sig = lista.find((x) => x.fecha > c.fecha && x.fecha <= hoy);
     if (sig) { c = sig; continue; }
     if (proxReal(c.fecha)) return proxReal(c.fecha);
+    if (c.reiniciar === false) break;
     c = { cycleId: `auto-${compoundId}-${f.finPausa}`, compoundIds: [compoundId], tipo: 'on', fecha: f.finPausa, plan: c.plan, fin: null, virtual: true, auto: true };
   }
   return c;
@@ -99,7 +101,7 @@ export function estadoCiclo(S, compoundId, hoy) {
     const dia = diasEntre(c.fecha, hoy) + 1;
     return {
       ...base, fase: 'on', dia,
-      minDias: c.plan.onDias, maxDias: c.plan.onDiasMax ?? c.plan.onDias,
+      minDias: c.plan.onDias, maxDias: diasEntre(c.fecha, f.inicioPausa), // con último día cargado, se acorta
       restantes: diasEntre(hoy, f.inicioPausa),
       enVentana: f.ventanaDesde != null && hoy >= f.ventanaDesde,
     };
@@ -156,7 +158,7 @@ export function alertas(S, hoy, { umbralVencDias = DEFAULTS.alertaVencimientoDia
       out.push({ nivel: 'ambar', tipo: 'preparar_vial', compoundId: id, texto: `${n}: arranca mañana. Esta noche prepará el vial.` });
     }
     if (e.fase === 'pausa_terminada' && e.diasDesde <= 30) {
-      out.push({ nivel: 'info', tipo: 'pausa_terminada', compoundId: id, accion: 'empezar', texto: `${n}: terminó la pausa de ${e.plan.pausaDias} días. ¿Empezamos de nuevo?` });
+      out.push({ nivel: 'info', tipo: 'pausa_terminada', compoundId: id, accion: 'empezar', texto: `${n}: descanso completo (${e.plan.pausaDias} d). Ya podés empezar un ciclo nuevo.` });
     }
   }
   for (const v of Object.values(S.viales)) {
@@ -255,4 +257,18 @@ export function icsCambiosDeFase(S, hoy, dias = 120, now = new Date()) {
   }
   lines.push('END:VCALENDAR');
   return { ics: lines.join('\r\n') + '\r\n', n: cambios.length };
+}
+
+// Descanso: día actual, mínimo y recomendado (plan.pausaMinDias / plan.pausaDias) y fechas clave.
+export function descanso(e) {
+  if (!e?.plan || !(e.fase === 'pausa' || e.fase === 'pausa_terminada')) return null;
+  const rec = e.plan.pausaDias, min = e.plan.pausaMinDias ?? rec;
+  const dia = e.fase === 'pausa' ? e.diaPausa : rec + (e.diasDesde ?? 0) + 1;
+  const hecho = dia - 1; // días completos de descanso
+  return {
+    dia, rec, min, hecho,
+    desdeMin: sumarDias(e.inicioPausa, min), desdeRec: sumarDias(e.inicioPausa, rec),
+    pct: rec ? Math.min(1, hecho / rec) : 1,
+    nivel: hecho >= rec ? 'listo' : hecho >= min ? 'minimo' : 'descansando',
+  };
 }

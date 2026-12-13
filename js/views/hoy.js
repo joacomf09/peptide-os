@@ -4,10 +4,10 @@
 import { DIAS_LARGOS, MESES } from '../engine.js';
 import { sumarDias, pausarCiclo, iniciarCiclo, corregirInicioCiclo, crearEvento, uuid, registrarDosis, detenerCompuesto, actualizarCompuesto } from '../events.js';
 import { dosisProgramadas, aDemanda, dosisRegistradas, alertasTodas, estadoRespaldo, avisosDeFase, protocoloVigente, semanaEnCurso, tramoPara, conflictos } from '../agenda.js';
-import { estadoCiclo, diasEntre } from '../plan.js';
+import { estadoCiclo, diasEntre, descanso } from '../plan.js';
 import { esc, dot, badge, fechaCorta } from '../ui.js';
 import { vialDeReferencia, cantidadTxt, vialesLineaHtml } from './comun.js';
-import { avisosHtml } from './compuestos.js';
+import { avisosHtml, barraDescanso } from './compuestos.js';
 import { sitiosOrdenados } from './registrar.js';
 
 const DIAS_RUTINA = 7;
@@ -42,20 +42,26 @@ function tarjeta(S, hoy, c) {
     const tr = pr && sem != null ? tramoPara(pr, sem) : null;
     linea = `${badge('ON', 'green')} <span class="mono">día ${e.dia}/${e.maxDias} · sem ${Math.floor((e.dia - 1) / 7) + 1}${tr?.nombre ? ` · ${esc(tr.nombre)}` : ''}</span>`;
     barra = `<div class="bar"><i class="green" style="width:${(e.dia / e.maxDias) * 100}%"></i></div>`;
-    sub = `Pausa desde el ${fechaCorta(e.inicioPausa)} (${e.plan.pausaDias} d) · vuelve el ${fechaCorta(e.finPausa)}`;
+    sub = e.ciclo.reiniciar === false || e.plan.repetir === false || c.estado !== 'activo'
+      ? `⏹ Último día ${fechaCorta(sumarDias(e.inicioPausa, -1))} · descanso ${e.plan.pausaDias} d · podés retomar desde el ${fechaCorta(e.finPausa)}`
+      : `Pausa desde el ${fechaCorta(e.inicioPausa)} (${e.plan.pausaDias} d) · vuelve el ${fechaCorta(e.finPausa)}`;
     boton = `<button class="pp" data-a="pausa-ya" data-cid="${c.compoundId}" aria-label="Adelantar la pausa" title="Adelantar la pausa">⏸</button>`;
     if (e.dia >= 2 && e.dia <= 3) sub = `<button class="btn sm ghost" data-a="dia1-hoy" data-cid="${c.compoundId}">Arranqué hoy → día 1 = hoy</button> ` + sub;
   } else if (e.fase === 'on') {
     linea = `${badge('ON', 'green')} <span class="mono">día ${e.dia} · sin plan de pausa</span>`;
   } else if (e.fase === 'pausa') {
-    linea = `${badge('PAUSA', 'blue')} <span class="mono">día ${e.diaPausa}/${e.pausaDias} · faltan ${e.restantes} d</span>`;
-    barra = `<div class="bar"><i class="blue" style="width:${(e.diaPausa / e.pausaDias) * 100}%"></i></div>`;
-    sub = c.estado === 'activo' && e.plan.repetir !== false ? `Arranca solo un nuevo ON el ${fechaCorta(e.finPausa)}` : `Termina el ${fechaCorta(sumarDias(e.finPausa, -1))}`;
+    const d = descanso(e);
+    linea = `${badge('DESCANSO', d.nivel === 'minimo' ? 'yellow' : 'blue')} <span class="mono">día ${e.diaPausa}/${e.pausaDias} · faltan ${e.restantes} d</span>`;
+    barra = barraDescanso(e);
+    sub = c.estado === 'activo' && e.plan.repetir !== false && e.ciclo.reiniciar !== false
+      ? `Arranca solo un nuevo ON el ${fechaCorta(e.finPausa)}`
+      : `Podés empezar de nuevo desde el ${fechaCorta(d.desdeRec)}${d.min < d.rec ? ` (mínimo ${fechaCorta(d.desdeMin)})` : ''}`;
     boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Retomar ya" title="Retomar ya">▶</button>`;
   } else if (e.fase === 'futuro') {
     linea = `${badge('PRÓXIMO', 'muted')} <span class="mono">empieza el ${fechaCorta(e.inicio)} (en ${e.empiezaEn} d)</span>`;
   } else if (e.fase === 'pausa_terminada') {
-    linea = `${badge('PAUSA TERMINADA', 'yellow')}`;
+    linea = `${badge('✓ DESCANSO COMPLETO', 'green')} <span class="mono ok">ya podés empezar</span>`;
+    barra = barraDescanso(e);
     boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Empezar ciclo">▶</button>`;
   } else if (c.ficha?.plan) {
     linea = `<span class="muted">Sin ciclo empezado</span>`;

@@ -70,6 +70,7 @@ export function validarPlan(plan) {
   if (!(aNumero(plan.onDias) > 0)) e.push('ficha.plan.onDias');
   if (plan.onDiasMax != null && !(aNumero(plan.onDiasMax) >= aNumero(plan.onDias))) e.push('ficha.plan.onDiasMax');
   if (!(aNumero(plan.pausaDias) >= 0)) e.push('ficha.plan.pausaDias');
+  if (plan.pausaMinDias != null && !(aNumero(plan.pausaMinDias) >= 0 && aNumero(plan.pausaMinDias) <= aNumero(plan.pausaDias))) e.push('ficha.plan.pausaMinDias');
   return e;
 }
 function validarFicha(f) {
@@ -185,7 +186,7 @@ export function crearEvento(type, payload, { ts, now = new Date() } = {}) {
 export function normalizarFicha(f = {}) {
   const n = (x) => (x === '' || x == null ? null : aNumero(x));
   const plan = f.plan && (f.plan.onDias !== '' && f.plan.onDias != null)
-    ? { onDias: n(f.plan.onDias), onDiasMax: n(f.plan.onDiasMax), pausaDias: n(f.plan.pausaDias) ?? 0, repetir: f.plan.repetir !== false }
+    ? { onDias: n(f.plan.onDias), onDiasMax: n(f.plan.onDiasMax), pausaDias: n(f.plan.pausaDias) ?? 0, pausaMinDias: n(f.plan.pausaMinDias), repetir: f.plan.repetir !== false }
     : null;
   return {
     plan,
@@ -367,5 +368,24 @@ export function detenerCompuesto(compoundId, estado, hoy) {
   const evs = [];
   if (estado?.fase === 'on' && estado.ciclo && estado.plan) evs.push(...pausarCiclo(estado.ciclo, hoy));
   evs.push(crearEvento('COMPOUND_UPDATE', { compoundId, estado: 'detenido' }));
+  return evs;
+}
+
+// "Terminé el vial / paro el ciclo": último día de aplicación → la pausa arranca al día siguiente.
+// reiniciar:false = al terminar el descanso NO arranca solo otro ciclo (queda "Ya podés empezar").
+// Si el ciclo es virtual, primero lo materializa. Opcionalmente marca viales como agotados.
+export function finalizarCiclo(ciclo, { ultimoDia, reiniciar = false, vialesAgotados = [], motivo = 'paro el ciclo' }) {
+  if (!ciclo) throw new Error('no hay ciclo en curso');
+  if (!esFecha(ultimoDia)) throw new Error('último día inválido');
+  if (ultimoDia < ciclo.fecha) throw new Error('el último día no puede ser anterior al inicio del ciclo');
+  const evs = [];
+  let id = ciclo.cycleId;
+  if (ciclo.virtual) {
+    const st = crearEvento('CYCLE_START', { cycleId: uuid(), compoundIds: ciclo.compoundIds, tipo: 'on', fecha: ciclo.fecha, plan: ciclo.plan, notas: ciclo.estimado ? 'inicio estimado' : 'ciclo automático' });
+    evs.push(st);
+    id = st.payload.cycleId;
+  }
+  evs.push(crearEvento('CYCLE_END', { cycleId: id, fecha: sumarDias(ultimoDia, 1), motivo, reiniciar }));
+  for (const vialId of vialesAgotados) evs.push(crearEvento('VIAL_DISCARD', { vialId, motivo: 'agotado', notas: `último día ${ultimoDia}` }));
   return evs;
 }

@@ -264,3 +264,7 @@ input.w3 { width: 56px !important; }
 .pp.stop { border-color: var(--red); background: rgba(255, 77, 109, .1); color: var(--red); margin-left: 8px; }
 .aviso.fase { border-color: var(--green); background: rgba(0, 255, 163, .08); flex-wrap: wrap; }
 .aviso.fase span { font-weight: 600; min-width: 60%; }
+.bar.descanso { position: relative; height: 8px; overflow: visible; }
+.bar.descanso i:not(.marca) { border-radius: 4px; }
+.bar.descanso .marca { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--yellow); }
+.ok, .big.ok { color: var(--green); }

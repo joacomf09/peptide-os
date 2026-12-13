@@ -155,9 +155,10 @@ function aplicar(S, ev, voids) {
     case 'CYCLE_END': {
       const c = S.ciclos[p.cycleId];
       if (!c) return 'ciclo inexistente';
-      if (c.fin) return 'ciclo ya cerrado';
+      // Un CYCLE_END posterior reemplaza al anterior (corregir el último día de aplicación).
       c.fin = p.fecha;
       c.motivoFin = p.motivo || '';
+      c.reiniciar = p.reiniciar !== false;
       return;
     }
     case 'CYCLE_CORRECT': {

@@ -1,9 +1,9 @@
 // views/compuestos.js — biblioteca personal + ficha (overview) de cada compuesto + ciclos.
 import { VIAS, UNIDADES, ESTADOS_COMPUESTO, DIAS_CORTOS, sitiosDeVia } from '../engine.js';
-import { definirCompuesto, actualizarCompuesto, normalizarFicha, iniciarCiclo, cerrarCiclo, sumarDias, definirProtocolo, cerrarProtocolo } from '../events.js';
+import { definirCompuesto, actualizarCompuesto, normalizarFicha, iniciarCiclo, cerrarCiclo, sumarDias, definirProtocolo, cerrarProtocolo, finalizarCiclo } from '../events.js';
 import { protocoloVigente, protocolosDe, proyeccionStock, usosSemana, incompatibles, alertasTodas, semanaEnCurso, tramoPara } from '../agenda.js';
 import { estadoBadge, alertasCompuestoHtml, cantidadTxt, vialDeReferencia, vialesLineaHtml } from './comun.js';
-import { estadoCiclo, alertas, resumenAnual, ultimaReconstitucion, fechasCiclo, ciclosDe, icsCiclo, diasEntre } from '../plan.js';
+import { descanso, estadoCiclo, alertas, resumenAnual, ultimaReconstitucion, fechasCiclo, ciclosDe, icsCiclo, diasEntre } from '../plan.js';
 import { fmtMg, fmtMl, fmtMcg } from '../calc.js';
 import { esc, dot, badge, viaLabel, fechaCorta, numInput, formObj, compartirArchivo } from '../ui.js';
 
@@ -108,6 +108,7 @@ function formCompuesto(c, accion, S) {
         <label>ON máx. (días)${numInput('plan_onDiasMax', p.onDiasMax ?? '', 'placeholder="opcional"')}</label>
         <label>Pausa (días)${numInput('plan_pausaDias', p.pausaDias ?? '')}</label>
       </div>
+      <label>Descanso mínimo (días, opcional)${numInput('plan_pausaMinDias', p.pausaMinDias ?? '', 'placeholder="= pausa"')}<span class="hint">Si lo cargás, la barra de descanso se pone ámbar al cumplir el mínimo y verde al completar la pausa.</span></label>
       <label class="chk"><input type="checkbox" name="plan_repetir" value="1" ${p.repetir === false ? '' : 'checked'}>Repetir: al terminar la pausa arranca solo otro ciclo</label>
       <p class="hint">Si ON mín. y máx. son distintos, la app te avisa cuando cumplís el mínimo y pasa a pausa sola en el máximo.</p>
     </fieldset>
@@ -130,7 +131,7 @@ function leerForm(form) {
     estado: o.estado || 'activo',
     tags: (o.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
     ficha: normalizarFicha({
-      plan: { onDias: o.plan_onDias, onDiasMax: o.plan_onDiasMax, pausaDias: o.plan_pausaDias, repetir: o.plan_repetir === '1' },
+      plan: { onDias: o.plan_onDias, onDiasMax: o.plan_onDiasMax, pausaDias: o.plan_pausaDias, pausaMinDias: o.plan_pausaMinDias, repetir: o.plan_repetir === '1' },
       reconstitucion: o.reconstitucion, precaucionesReconst: o.precaucionesReconst, precaucionesUso: o.precaucionesUso,
       sitiosHabituales: sitios, fuente: o.fuente, alertas: o.alertas,
       noCombinarCon: o.noCombinarCon ? [].concat(o.noCombinarCon) : [],
@@ -191,16 +192,18 @@ function ficha(ctx, id) {
          <div class="bar"><i class="${f.tono}" style="width:${(e.dia / e.maxDias) * 100}%"></i></div>
          <p class="mono">${e.enVentana ? `Mínimo cumplido (${e.minDias} d). ` : ''}Pausa desde el ${fechaCorta(e.inicioPausa)} hasta el ${fechaCorta(sumarDias(e.finPausa, -1))}.</p>`;
     estado += `<p class="hint">Inicio ${fechaCorta(e.ciclo.fecha)}${e.estimado ? ' (estimado)' : e.auto ? ' (automático)' : ''} · <button class="lnk-btn" data-a="inicio-editar" data-cid="${id}">corregir ✎</button></p>
-      <div class="acts">${e.plan ? `<button class="btn ghost" data-a="pausa-ya" data-cid="${id}">⏸ Adelantar la pausa</button>` : ''}
+      ${e.ciclo.reiniciar === false && e.ciclo.fin ? `<p class="aviso ambar">⏹ Último día de aplicación: <b>${fechaCorta(sumarDias(e.ciclo.fin, -1))}</b>. Después, descanso de ${e.plan.pausaDias} d sin reinicio automático.</p>` : ''}
+      <div class="acts">${e.plan ? `<button class="btn" data-a="fin-vial" data-cid="${id}">✋ Terminé el vial / paro el ciclo</button>` : ''}
+      ${e.plan ? `<button class="btn ghost" data-a="pausa-ya" data-cid="${id}">⏸ Adelantar la pausa</button>` : ''}
       ${e.plan && !e.virtual ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>` : ''}</div>`;
   } else if (e.fase === 'pausa') {
-    estado = `<p class="big">Pausa · día ${e.diaPausa} de ${e.pausaDias}</p>
-      <div class="bar"><i class="blue" style="width:${(e.diaPausa / e.pausaDias) * 100}%"></i></div>
-      <p class="mono">Termina el ${fechaCorta(sumarDias(e.finPausa, -1))}. Faltan ${e.restantes} d.</p>
+    estado = `<p class="big">Descanso · día ${e.diaPausa} de ${e.pausaDias}</p>
+      ${barraDescanso(e)}
+      <p class="mono">${e.ciclo.reiniciar === false || c.estado !== 'activo' || e.plan.repetir === false ? `Podés empezar de nuevo desde el <b>${fechaCorta(descanso(e).desdeRec)}</b>${descanso(e).min < descanso(e).rec ? ` (mínimo: ${fechaCorta(descanso(e).desdeMin)})` : ''}.` : `Arranca solo un ciclo nuevo el ${fechaCorta(e.finPausa)}.`} Faltan ${e.restantes} d.</p>
       <div class="acts">${!e.virtual ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>` : ''}
       <button class="btn ghost" data-a="reanudar" data-cid="${id}">▶ Retomar ya</button></div>`;
   } else {
-    estado = `<p class="big">${e.fase === 'pausa_terminada' ? `Pausa terminada hace ${e.diasDesde} d` : e.fase === 'futuro' ? `Empieza el ${fechaCorta(e.inicio)}` : 'Sin ciclo en curso'}</p>
+    estado = `${e.fase === 'pausa_terminada' ? `<p class="big ok">✓ Descanso completo · ya podés empezar</p>${barraDescanso(e)}<p class="mono">El descanso de ${e.plan.pausaDias} d terminó el ${fechaCorta(sumarDias(e.finPausa, -1))}${e.diasDesde ? ` (hace ${e.diasDesde} d)` : ''}.</p>` : `<p class="big">${e.fase === 'futuro' ? `Empieza el ${fechaCorta(e.inicio)}` : 'Sin ciclo en curso'}</p>`}
       ${e.fase !== 'futuro' ? `<div class="acts"><button class="btn" data-a="ciclo-preview" data-cid="${id}">Empiezo hoy</button>
       <label class="inline">u otra fecha <input type="date" id="fecha-inicio" value="${hoy}"></label>
       <button class="btn ghost sm" data-a="ciclo-preview" data-cid="${id}" data-otra="1">Usar fecha</button></div>` : ''}`;
@@ -269,6 +272,30 @@ function previewCiclo(c, fecha) {
     </ul>`;
 }
 
+// Barra de descanso: azul descansando → ámbar mínimo cumplido → verde completo.
+export function barraDescanso(e) {
+  const d = descanso(e);
+  if (!d) return '';
+  const tono = d.nivel === 'listo' ? 'green' : d.nivel === 'minimo' ? 'yellow' : 'blue';
+  const marca = d.min < d.rec ? `<i class="marca" style="left:${(d.min / d.rec) * 100}%"></i>` : '';
+  return `<div class="bar descanso"><i class="${tono}" style="width:${d.pct * 100}%"></i>${marca}</div>`;
+}
+
+function previewFin(c, e, ultimoDia, hoy) {
+  const p = e.plan;
+  const inicioPausa = sumarDias(ultimoDia, 1);
+  const min = p.pausaMinDias ?? p.pausaDias;
+  const diasOn = diasEntre(e.ciclo.fecha, ultimoDia) + 1;
+  const tope = ultimoDia >= e.inicioPausa ? `<div class="warn">⚠ Tu plan ya pasa a pausa el ${fechaCorta(e.inicioPausa)}: no se puede alargar el ON desde acá.</div>` : '';
+  return `<ul class="plan-list mono">
+      <li>Inicio del ciclo: ${fechaCorta(e.ciclo.fecha)} · <b>${diasOn} días de ON</b>${ultimoDia > hoy ? ' (contando hasta el último día)' : ''}</li>
+      <li>Última aplicación: <b>${fechaCorta(ultimoDia)}</b></li>
+      <li>Descanso ${min < p.pausaDias ? `mínimo ${min} d · ` : ''}recomendado <b>${p.pausaDias} días</b>: ${fechaCorta(inicioPausa)} → ${fechaCorta(sumarDias(inicioPausa, p.pausaDias - 1))}</li>
+      ${min < p.pausaDias ? `<li>Podrías retomar desde el ${fechaCorta(sumarDias(inicioPausa, min))} (mínimo)</li>` : ''}
+      <li>✓ <b>Nuevo ciclo recomendado desde el ${fechaCorta(sumarDias(inicioPausa, p.pausaDias))}</b></li>
+    </ul>${tope}<p class="hint">El descanso sale del plan de la ficha${c.ficha?.fuente ? ` (fuente: ${esc(c.ficha.fuente)})` : ''}.</p>`;
+}
+
 function filaTramo(t = {}, i = 0) {
   return `<div class="tramo">
     <input name="t_nombre" value="${esc(t.nombre || (i === 0 ? 'Arranque' : ''))}" placeholder="Nombre" autocomplete="off">
@@ -280,6 +307,50 @@ function filaTramo(t = {}, i = 0) {
 }
 
 export const acciones = {
+  'fin-vial'(el, ctx) {
+    const c = ctx.S.compuestos[el.dataset.cid];
+    const e = estadoCiclo(ctx.S, c.compoundId, ctx.hoy);
+    if (e.fase !== 'on' || !e.plan) throw new Error('no hay un ciclo ON con plan');
+    const enUso = Object.values(ctx.S.viales).filter((v) => v.compoundId === c.compoundId && v.estado === 'en_uso');
+    const chip = (f, l) => `<button class="fbtn ${f === ctx.hoy ? 'on' : ''}" data-a="fin-chip" data-f="${f}">${l}</button>`;
+    ctx.modal(`<h2>✋ TERMINÉ EL VIAL · ${esc(c.nombre)}</h2>
+      <form class="form" data-live="fin-prev" data-cid="${c.compoundId}">
+        <label>Último día de aplicación<input type="date" name="ultimo" value="${ctx.hoy}" min="${e.ciclo.fecha}"></label>
+        <div class="filtros">${chip(ctx.hoy, 'Hoy')}${chip(sumarDias(ctx.hoy, 1), 'Mañana')}${chip(sumarDias(ctx.hoy, 2), 'Pasado')}</div>
+        ${enUso.length ? `<label class="chk"><input type="checkbox" name="agotado" value="1" checked>Marcar como agotado el vial en uso (reconstituido ${enUso.map((v) => fechaCorta(v.fechaReconst)).join(', ')}) <span class="muted">· si el último día es futuro, se marca ese día desde Viales</span></label>` : ''}
+        <div class="cuenta" id="fin-prev">${previewFin(c, e, ctx.hoy, ctx.hoy)}</div>
+        <div class="acts">
+          <button class="btn danger" data-a="fin-parar">⏹ Parar el ciclo</button>
+          <button class="btn ghost" data-a="vial-nuevo" data-cid="${c.compoundId}">🧪 Abrir vial nuevo y seguir</button>
+        </div>
+        <p class="hint"><b>Parar el ciclo</b>: después del último día empieza el descanso y <b>no</b> arranca solo otro ciclo; cuando la barra se pone verde te avisa que ya podés empezar. <b>Abrir vial nuevo</b>: el ciclo sigue como estaba.</p>
+      </form>`);
+  },
+  'fin-chip'(el, ctx) {
+    const f = el.closest('form');
+    f.elements.ultimo.value = el.dataset.f;
+    f.querySelectorAll('[data-a="fin-chip"]').forEach((b) => b.classList.toggle('on', b === el));
+    acciones['fin-prev'](f, ctx);
+  },
+  'fin-prev'(form, ctx) {
+    const c = ctx.S.compuestos[form.dataset.cid];
+    const e = estadoCiclo(ctx.S, c.compoundId, ctx.hoy);
+    const u = form.elements.ultimo.value;
+    const out = document.getElementById('fin-prev');
+    if (out && u) out.innerHTML = u < e.ciclo.fecha ? '<span class="err">El último día no puede ser anterior al inicio del ciclo.</span>' : previewFin(c, e, u, ctx.hoy);
+  },
+  async 'fin-parar'(el, ctx) {
+    const form = el.closest('form');
+    const cid = form.dataset.cid;
+    const e = estadoCiclo(ctx.S, cid, ctx.hoy);
+    const ultimoDia = form.elements.ultimo.value;
+    const agotar = form.elements.agotado?.checked && ultimoDia <= ctx.hoy;
+    const vialesAgotados = agotar ? Object.values(ctx.S.viales).filter((v) => v.compoundId === cid && v.estado === 'en_uso').map((v) => v.vialId) : [];
+    await ctx.emit(...finalizarCiclo(e.ciclo, { ultimoDia, reiniciar: false, vialesAgotados }));
+    ctx.cerrarModal();
+    const d = descanso(estadoCiclo(ctx.S, cid, sumarDias(ultimoDia, 1)));
+    ctx.toast(`Ciclo parado. Descanso hasta el ${d ? fechaCorta(sumarDias(d.desdeRec, -1)) : '—'}${form.elements.agotado?.checked && !agotar ? ' · marcá el vial agotado ese día' : ''}`);
+  },
   'comp-filtro'(el, ctx) { ctx._filtroComp = el.dataset.f; ctx.render(); },
   async 'comp-estado'(el, ctx) {
     await ctx.emit(actualizarCompuesto(el.dataset.cid, { estado: el.dataset.e }));

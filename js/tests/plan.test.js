@@ -1,4 +1,4 @@
-import { test, eq, truthy } from './mini.js';
+import { test, eq, truthy, throws } from './mini.js';
 import * as E from '../events.js';
 import { replay } from '../reducer.js';
 import * as P from '../plan.js';
@@ -205,4 +205,40 @@ test('events · nuevoVial: sin vial cargado lo ingresa primero (con sus mg) y lo
   const v = Object.values(S().viales)[0];
   eq(v.estado, 'en_uso'); eq(v.mgPorVial, 10); eq(v.volumenTotalMl, 3);
   eq(S().errores.length, 0);
+});
+
+test('plan · terminé el vial y paro el ciclo: descanso sin reinicio y "ya podés empezar"', () => {
+  const log = []; let seq = 0;
+  const push = (...evs) => { for (const e of evs) log.push({ ...e, seq: ++seq }); };
+  const S = () => replay(log);
+  const comp = E.definirCompuesto({ nombre: 'GHK', via: 'sc', color: '#123456', ficha: { plan: { onDias: 29, pausaDias: 17, pausaMinDias: 10 } } });
+  push(comp);
+  const cid = comp.payload.compoundId;
+  push(E.iniciarCiclo(S().compuestos[cid], { fecha: '2026-11-23' }));
+  const e = P.estadoCiclo(S(), cid, '2026-12-13');
+  push(...E.finalizarCiclo(e.ciclo, { ultimoDia: '2026-12-14', reiniciar: false }));
+  eq(P.estadoCiclo(S(), cid, '2026-12-14').fase, 'on', 'mañana todavía aplica');
+  const p1 = P.estadoCiclo(S(), cid, '2026-12-15');
+  eq(p1.fase, 'pausa'); eq(P.descanso(p1).nivel, 'descansando');
+  eq(P.descanso(p1).desdeMin, '2026-12-25'); eq(P.descanso(p1).desdeRec, '2027-01-01');
+  eq(P.descanso(P.estadoCiclo(S(), cid, '2026-12-25')).nivel, 'minimo');
+  const fin = P.estadoCiclo(S(), cid, '2027-01-05');
+  eq(fin.fase, 'pausa_terminada', 'no reinicia solo'); eq(P.descanso(fin).nivel, 'listo');
+  eq(S().errores.length, 0);
+});
+
+test('plan · último día en el futuro (termina el jueves) y corrección del último día', () => {
+  const log = []; let seq = 0;
+  const push = (...evs) => { for (const e of evs) log.push({ ...e, seq: ++seq }); };
+  const S = () => replay(log);
+  const comp = E.definirCompuesto({ nombre: 'MOTS', via: 'sc', color: '#123456', ficha: { plan: { onDias: 56, pausaDias: 42 } } });
+  push(comp);
+  const cid = comp.payload.compoundId;
+  push(E.iniciarCiclo(S().compuestos[cid], { fecha: '2026-11-09' }));
+  push(...E.finalizarCiclo(P.estadoCiclo(S(), cid, '2026-12-13').ciclo, { ultimoDia: '2026-12-17' }));
+  eq(P.estadoCiclo(S(), cid, '2026-12-17').fase, 'on');
+  eq(P.estadoCiclo(S(), cid, '2026-12-18').fase, 'pausa');
+  push(...E.finalizarCiclo(Object.values(S().ciclos)[0], { ultimoDia: '2026-12-15' }));
+  eq(P.estadoCiclo(S(), cid, '2026-12-16').fase, 'pausa', 'el último CYCLE_END manda');
+  throws(() => E.finalizarCiclo(Object.values(S().ciclos)[0], { ultimoDia: '2026-11-01' }), 'antes del inicio');
 });
