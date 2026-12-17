@@ -1,1 +1,1 @@
-{"version":"0.2.7","cambios":"Arreglos: estado y ciclo siempre coinciden, cerrar protocolo deja el compuesto DETENIDO, toast verde vacío"}
+{"version":"0.3.0","cambios":"Rediseño: temas Herbario y Nocturno, navegación con íconos, Hoy y Calendario reordenados, viales con código por unidad, existencias con cero y desconocido separados, Resumen con listas filtradas"}

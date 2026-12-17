@@ -14,9 +14,15 @@ export function render(ctx) {
   const r = estadoRespaldo(S, hoy);
   const rot = { sc: S.settings.rotacionDias?.sc ?? DEFAULTS.rotacionDias.sc.value, nasal: S.settings.rotacionDias?.nasal ?? DEFAULTS.rotacionDias.nasal.value };
   const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone;
-  return `<h1>AJUSTES</h1>
-    <section class="card blk"><h3>RESPALDO</h3>
-      <p>${r.dias == null ? '<span class="err">Nunca respaldaste.</span>' : `Último: ${fechaHora(r.ts)} (hace ${r.dias} d).`}</p>
+  let tema = 'auto';
+  try { tema = localStorage.getItem('pep_tema') || 'auto'; } catch { /* sin almacenamiento: queda Sistema */ }
+  return `<h1>Ajustes</h1>
+    <section class="card blk"><h3>Apariencia</h3>
+      <div class="filtros" role="radiogroup" aria-label="Tema">${[['auto', 'Sistema'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([k, l]) => `<button class="fbtn ${tema === k ? 'on' : ''}" role="radio" aria-checked="${tema === k}" data-a="aj-tema" data-t="${k}">${l}</button>`).join('')}</div>
+      <p class="hint">Sistema sigue la apariencia del dispositivo. Claro: Herbario. Oscuro: Nocturno.</p>
+    </section>
+    <section class="card blk"><h3>Respaldo</h3>
+      <p>${r.dias == null ? '<span class="err">Todavía no hay un respaldo verificado.</span>' : `Último respaldo: ${fechaHora(r.ts)} (hace ${r.dias} días).`}</p>
       <p class="hint">Si borrás el ícono de la pantalla de inicio o Safari purga los datos, se pierde todo lo que no exportaste. En iPhone: Compartir → Guardar en Archivos → iCloud Drive.</p>
       <div class="acts">
         <button class="btn" data-a="respaldar">Exportar eventos (.json)</button>
@@ -26,14 +32,14 @@ export function render(ctx) {
       <p class="hint">El import suma lo nuevo (deduplica por id): importar dos veces el mismo archivo no duplica nada. Sirve también para cargar los archivos del repo privado de datos.</p>
       <p class="hint">Almacenamiento persistente: ${ctx.persistente ? '✓ concedido' : 'no concedido (Safari puede purgar)'}</p>
     </section>
-    <section class="card blk"><h3>AVISOS</h3>
+    <section class="card blk"><h3>Avisos</h3>
       <p class="hint">Una app web en iPhone no puede mandar notificaciones por sí sola. Hay dos formas de que te enteres sin abrirla:</p>
       <p><b>1. Calendario:</b> agrega a tu Calendario cada día 1 de ciclo y cada inicio de pausa de los próximos 120 días, con alarma a las 20:00 del día anterior y a las 09:00 del día. Si adelantás una pausa o corrés un inicio, volvé a agendar (los eventos se reemplazan por id; si ves duplicados, borrá los viejos).</p>
-      <div class="acts"><button class="btn" data-a="aj-ics-fases">📅 Agendar cambios de fase</button></div>
+      <div class="acts"><button class="btn" data-a="aj-ics-fases">Agendar cambios de fase</button></div>
       <p><b>2. Número en el ícono:</b> muestra cuántos cambios de fase tenés sin ver (y los de mañana). iOS lo actualiza solo al abrir la app.</p>
       <div class="acts"><button class="btn ghost" data-a="aj-badge">${typeof Notification !== 'undefined' && Notification.permission === 'granted' ? '✓ Activado' : 'Activar número en el ícono'}</button></div>
     </section>
-    <section class="card blk"><h3>PARÁMETROS</h3>
+    <section class="card blk"><h3>Parámetros</h3>
       <form class="form" id="aj-form">
         <div class="grid2">
           <label>Rotación SC (días)${numInput('rot_sc', rot.sc)}<span class="hint">${S.settings.rotacionDias ? 'tu ajuste' : 'default conservador'}</span></label>
@@ -50,17 +56,25 @@ export function render(ctx) {
         <button class="btn" data-a="aj-guardar">Guardar parámetros</button>
       </form>
     </section>
-    <section class="card blk"><h3>VERSIÓN</h3>
+    <section class="card blk"><h3>Versión</h3>
       <p class="mono">Corriendo v${esc(ctx.version)}${ctx.publicada && ctx.publicada !== ctx.version ? ` · publicada v${esc(ctx.publicada)}` : ''}</p>
+      ${ctx.cambiosPublicados ? `<details><summary>Notas de la versión publicada</summary><p class="pre">${esc(ctx.cambiosPublicados)}</p></details>` : ''}
       <div class="acts"><button class="btn ghost" data-a="aj-buscar">Buscar actualización</button><a class="btn ghost" href="tests.html" target="_blank" rel="noopener">Tests</a><a class="btn ghost" href="#eventos">Log de eventos</a></div>
     </section>
-    <section class="card blk"><h3>INSTALAR</h3>
+    <section class="card blk"><h3>Instalar</h3>
       ${standalone ? '<p>✓ Abierta como app.</p>' : `<p><b>iPhone:</b> en Safari, Compartir → "Agregar a inicio". <b>Compu:</b> en Chrome, el ícono de instalar en la barra de direcciones (o usala como página).</p>`}
       <p class="hint">Cada dispositivo tiene sus propios datos. Para pasar datos entre la compu y el iPhone: exportá en uno e importá en el otro.</p>
     </section>`;
 }
 
 export const acciones = {
+  'aj-tema'(el, ctx) {
+    const t = el.dataset.t;
+    try { if (t === 'auto') localStorage.removeItem('pep_tema'); else localStorage.setItem('pep_tema', t); } catch { /* el tema rige solo en esta sesión */ }
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#F7F5EB');
+    ctx.render();
+  },
   async 'aj-guardar'(el, ctx) {
     const o = formObj(el.closest('form'));
     const n = (x, k, min = 0) => { const v = aNumero(x); if (!(v >= min)) throw new Error(`${k}: número inválido`); return v; };

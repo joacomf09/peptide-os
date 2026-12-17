@@ -5,7 +5,8 @@ import { protocoloVigente, protocolosDe, proyeccionStock, usosSemana, incompatib
 import { estadoBadge, alertasCompuestoHtml, cantidadTxt, vialDeReferencia, vialesLineaHtml } from './comun.js';
 import { descanso, estadoCiclo, alertas, resumenAnual, ultimaReconstitucion, fechasCiclo, ciclosDe, icsCiclo, diasEntre } from '../plan.js';
 import { fmtMg, fmtMl, fmtMcg } from '../calc.js';
-import { esc, dot, badge, viaLabel, fechaCorta, numInput, formObj, compartirArchivo } from '../ui.js';
+import { esc, dot, badge, viaLabel, fechaCorta, numInput, formObj, compartirArchivo, item, barra, fechaDM } from '../ui.js';
+import { avisosDe } from '../avisos.js';
 
 const PALETA = ['#4d9fff', '#00ffa3', '#ff4d6d', '#ffd166', '#a0ff70', '#ff8c42', '#bf7fff', '#7cb8ff', '#ff6bd6', '#40e0d0', '#c0c0ff', '#ffb3a7'];
 
@@ -35,7 +36,8 @@ export function avisosHtml(lista) {
     </div>`).join('')}</section>`;
 }
 
-const FILTROS = { todos: 'TODOS', activo: 'ACTIVOS', pendiente: 'PENDIENTES', detenido: 'DETENIDOS', freezer: 'FREEZER', archivado: 'ARCHIVO' };
+const FILTROS = { todos: 'Todos', activo: 'Activos', pendiente: 'Pendientes', detenido: 'Detenidos', freezer: 'Congelador', archivado: 'Archivo' };
+const ESTADO_TXT = { activo: 'Activo', pendiente: 'Pendiente', detenido: 'Detenido', freezer: 'Congelador', archivado: 'Archivado' };
 
 export function protoTxt(S, c, hoy) {
   const pr = protocoloVigente(S, c.compoundId, hoy);
@@ -45,44 +47,68 @@ export function protoTxt(S, c, hoy) {
   return `${dias} ${pr.horario}`;
 }
 
+// Modalidad, fase y estado administrativo por separado (ficha p. 9).
+export function modalidad(S, c, hoy) {
+  const pr = protocoloVigente(S, c.compoundId, hoy);
+  if (!pr) return { clave: 'sin', label: 'Sin protocolo', l2: 'Sin protocolo vigente' };
+  if (pr.modo === 'demanda') return { clave: 'demanda', label: 'A demanda', l2: `${usosSemana(S, c.compoundId, hoy)} registros esta semana${pr.maxPorSemana ? ` · máx ${pr.maxPorSemana}` : ''}` };
+  const dias = pr.diasSemana.length === 7 ? 'Todos los días' : pr.diasSemana.map((d) => DIAS_CORTOS[d].toLowerCase()).join(' · ');
+  return { clave: 'fija', label: 'Agenda fija', l2: `${dias} · ${pr.horario}` };
+}
+
+export function faseFila(e) {
+  switch (e.fase) {
+    case 'on': return e.sinPlan ? { label: 'En curso', l2: `Día ${e.dia}`, pct: null } : { label: 'En curso', l2: `Día ${e.dia} de ${e.maxDias}`, pct: e.dia / e.maxDias };
+    case 'pausa': return { label: 'En descanso', l2: `Día ${e.diaPausa} de ${e.pausaDias} · hasta el ${fechaDM(sumarDias(e.finPausa, -1))}`, pct: e.diaPausa / e.pausaDias };
+    case 'pausa_terminada': return { label: 'Descanso completo', l2: 'Ya podés empezar un ciclo nuevo', pct: 1 };
+    case 'futuro': return { label: 'Próximo', l2: `Empieza el ${fechaDM(e.inicio)}`, pct: null, dim: true };
+    case 'cerrado': return { label: 'Ciclo cerrado', l2: '', pct: null, dim: true };
+    default: return { label: 'Sin ciclo', l2: '', pct: null, dim: true };
+  }
+}
+
+function filaCompuesto(S, hoy, c) {
+  const e = estadoCiclo(S, c.compoundId, hoy);
+  const mo = modalidad(S, c, hoy);
+  const f = faseFila(e);
+  const usaFase = e.fase !== 'sin_ciclo';
+  const r = c.estado !== 'activo' ? ESTADO_TXT[c.estado] : usaFase ? f.label : mo.label;
+  const l2 = [usaFase ? f.l2 : mo.l2, c.estado !== 'activo' && usaFase ? f.label : ''].filter(Boolean).join(' · ');
+  return item({ t: esc(c.nombre), r: esc(r), rCls: c.estado === 'activo' ? (f.dim ? 'dim' : '') : 'dim', l2: esc(l2),
+    href: `#compuestos/${encodeURIComponent(c.compoundId)}`, extra: f.pct != null && usaFase ? barra(f.pct, e.fase === 'pausa' ? 'muted' : '') : '' });
+}
+
 export function render(ctx) {
   const id = ctx.ruta.params[0];
   if (id) return ficha(ctx, id);
   const { S, hoy } = ctx;
-  const filtro = ctx._filtroComp || 'todos';
-  const orden = { activo: 0, pendiente: 1, detenido: 2, freezer: 3, archivado: 4 };
-  const todos = Object.values(S.compuestos);
-  const comps = todos.filter((c) => filtro === 'todos' ? c.estado !== 'archivado' : c.estado === filtro)
-    .sort((a, b) => orden[a.estado] - orden[b.estado] || a.nombre.localeCompare(b.nombre));
-  const cuenta = (e) => todos.filter((c) => e === 'todos' ? c.estado !== 'archivado' : c.estado === e).length;
-  let sepPrevio = null;
-  return `
-    <h1>COMPUESTOS</h1>
-    ${avisosHtml(alertasTodas(S, hoy).filter((a) => a.compoundId))}
-    ${todos.length ? `<div class="filtros">${Object.entries(FILTROS).map(([k, l]) => `<button class="fbtn ${filtro === k ? 'on' : ''}" data-a="comp-filtro" data-f="${k}">${l} <small>${cuenta(k)}</small></button>`).join('')}</div>` : '<p class="muted">La biblioteca está vacía. Cargá tu primer compuesto: la app no trae ninguno precargado.</p>'}
-    <div class="lista">
-      ${comps.map((c) => {
-        const e = estadoCiclo(S, c.compoundId, hoy);
-        const f = faseInfo(e);
-        const enUso = Object.values(S.viales).filter((v) => v.compoundId === c.compoundId && v.estado === 'en_uso').length;
-        const sellados = Object.values(S.viales).filter((v) => v.compoundId === c.compoundId && v.estado === 'sellado').length;
-        const pct = e.fase === 'on' && e.maxDias ? e.dia / e.maxDias : e.fase === 'pausa' ? e.diaPausa / e.pausaDias : 0;
-        const sep = filtro === 'todos' && sepPrevio !== null && sepPrevio !== c.estado ? `<div class="sep">${ESTADOS_COMPUESTO[c.estado].label}</div>` : '';
-        sepPrevio = c.estado;
-        return `${sep}<a class="card comp ${c.estado}" href="#compuestos/${c.compoundId}" style="--c:${esc(c.color)}">
-          <div class="row">${dot(c.color)}<b>${esc(c.nombre)}</b>${(c.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}<span class="sp"></span>
-            <button class="estado-btn" data-a="comp-estado-rapido" data-cid="${c.compoundId}" aria-label="Cambiar estado">${estadoBadge(c.estado)}</button></div>
-          <div class="meta mono">${esc(viaLabel(c.via))} · ${esc(protoTxt(S, c, hoy))} · ${enUso} en uso · ${sellados} sellados</div>
-          ${e.fase !== 'sin_ciclo' ? `<div class="row fase">${badge(f.txt, f.tono)}<span class="muted mono small">${esc(planTxt(c.ficha?.plan))}</span></div>` : ''}
-          ${pct ? `<div class="bar"><i class="${f.tono}" style="width:${Math.min(100, pct * 100)}%"></i></div>` : ''}
-          ${c.ficha?.alertas ? `<div class="err small">⚠ ${esc(c.ficha.alertas)}</div>` : ''}
-        </a>`;
-      }).join('')}
-    </div>
-    <details class="card form-wrap" ${todos.length ? '' : 'open'}>
-      <summary>+ Nuevo compuesto</summary>
-      ${formCompuesto({ color: PALETA[todos.length % PALETA.length], estado: 'activo' }, 'comp-nuevo', S)}
-    </details>`;
+  const todos = Object.values(S.compuestos).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const filtro = ctx._filtroComp || 'modalidad';
+  const nuevo = ctx._abrirNuevo; ctx._abrirNuevo = false;
+  const activos = todos.filter((c) => c.estado === 'activo');
+  const chips = `<div class="filtros" role="group" aria-label="Filtrar por estado">${[['modalidad', 'Por modalidad'], ...Object.entries(FILTROS)].map(([k, l]) => {
+    const n = k === 'modalidad' ? activos.length : todos.filter((c) => k === 'todos' ? c.estado !== 'archivado' : c.estado === k).length;
+    return `<button class="fbtn ${filtro === k ? 'on' : ''}" data-a="comp-filtro" data-f="${k}" aria-pressed="${filtro === k}">${l} ${n}</button>`;
+  }).join('')}</div>`;
+
+  let cuerpo;
+  if (!todos.length) {
+    cuerpo = '<p>La biblioteca está vacía. La app no trae compuestos precargados.</p>';
+  } else if (filtro === 'modalidad') {
+    const grupo = (c) => { const ph = estadoCiclo(S, c.compoundId, hoy).fase; const mo = modalidad(S, c, hoy).clave;
+      return ph === 'on' ? 0 : (ph === 'pausa' || ph === 'pausa_terminada') ? 1 : mo === 'demanda' ? 2 : 3; };
+    const orden = [...activos].sort((a, b) => grupo(a) - grupo(b) || a.nombre.localeCompare(b.nombre));
+    cuerpo = `<div class="list">${orden.map((c) => filaCompuesto(S, hoy, c)).join('') || item({ t: 'No hay compuestos activos' })}</div>
+      <button class="btn block" data-a="comp-filtro" data-f="todos">Ver otros estados</button>`;
+  } else {
+    const lista = todos.filter((c) => filtro === 'todos' ? c.estado !== 'archivado' : c.estado === filtro);
+    cuerpo = lista.length ? `<div class="list">${lista.map((c) => filaCompuesto(S, hoy, c)).join('')}</div>${filtro === 'todos' ? '<p class="hint">"Todos" no incluye Archivo.</p>' : ''}`
+      : `<div class="estado-msg"><p>No hay compuestos con este filtro.</p><button class="btn ghost" data-a="comp-filtro" data-f="modalidad">Limpiar filtros</button></div>`;
+  }
+  const sub = filtro === 'modalidad' ? `${activos.length} activos · Vista por modalidad` : `${FILTROS[filtro]}`;
+  return `<h1>Compuestos</h1><p class="sub-acc">${sub}</p>${chips}${cuerpo}
+    <details class="form-wrap" ${nuevo ? 'open' : ''}><summary>Nuevo compuesto</summary>
+      ${formCompuesto({ color: PALETA[todos.length % PALETA.length], estado: 'activo' }, 'comp-nuevo', S)}</details>`;
 }
 
 function formCompuesto(c, accion, S) {
@@ -147,9 +173,8 @@ const texto = (t) => t?.trim() ? `<p class="pre">${esc(t)}</p>` : '<p class="mut
 function ficha(ctx, id) {
   const { S, hoy } = ctx;
   const c = S.compuestos[id];
-  if (!c) return '<p class="muted">Compuesto inexistente.</p><a href="#compuestos">← volver</a>';
+  if (!c) return '<p>Compuesto inexistente.</p><a class="lnk chev" href="#compuestos">Volver a compuestos</a>';
   const e = estadoCiclo(S, id, hoy);
-  const f = faseInfo(e);
   const fi = c.ficha || {};
   const year = Number(hoy.slice(0, 4));
   const ra = resumenAnual(S, id, year);
@@ -160,7 +185,6 @@ function ficha(ctx, id) {
   const uso = S.sitiosUso[c.via] || {};
   const hab = fi.sitiosHabituales?.length ? fi.sitiosHabituales : [];
   const historial = ciclosDe(S, id).reverse();
-  const avisos = alertasTodas(S, hoy).filter((a) => a.compoundId === id);
   const proto = protocoloVigente(S, id, hoy);
   const protos = protocolosDe(S, id);
   const futuros = protos.filter((p) => p.effectiveFrom > hoy && !p.cerrado);
@@ -169,94 +193,75 @@ function ficha(ctx, id) {
   const vref = vialDeReferencia(S, id, hoy);
   const stock = proyeccionStock(S, id, hoy);
   const incomp = incompatibles(S, id).map((x) => S.compuestos[x]);
-  const protoBloque = (pr) => {
-    if (!pr) return '<p class="muted">Sin protocolo: la app no puede armarte la rutina. Definí días, horario y dosis (con escalada si querés).</p>';
-    const head = pr.modo === 'demanda'
-      ? `<p class="mono"><b>A DEMANDA</b>${pr.maxPorSemana ? ` · máximo ${pr.maxPorSemana} por semana · usadas ${usosSemana(S, id, hoy)} esta semana` : ''}</p>`
-      : `<p class="mono"><b>${pr.diasSemana.length === 7 ? 'DIARIO' : pr.diasSemana.map((d) => DIAS_CORTOS[d]).join(' · ')}</b> a las <b>${esc(pr.horario)}</b></p>`;
+  const av = avisosDe(S, hoy, id);
+  const mo = modalidad(S, c, hoy);
+  const fz = faseFila(e);
+  const href = (h) => h;
+
+  // Acción principal única
+  let principal = '';
+  if (!proto && c.estado !== 'archivado') principal = `<button class="btn block" data-a="proto-form" data-cid="${esc(id)}">Definir protocolo</button>`;
+  else if (e.fase === 'on' && e.plan) principal = `<button class="btn block" data-a="fin-vial" data-cid="${esc(id)}">Iniciar descanso o terminar vial</button>`;
+  else if ((e.fase === 'pausa' || e.fase === 'pausa_terminada' || (e.fase === 'sin_ciclo' && fi.plan)) && c.estado !== 'archivado') principal = `<button class="btn block" data-a="reanudar" data-cid="${esc(id)}">${e.fase === 'pausa' ? 'Retomar ciclo hoy' : 'Empezar ciclo hoy'}</button>`;
+
+  const protoDet = (pr) => {
     const filas = pr.tramos.map((t, i) => {
-      const hasta = pr.tramos[i + 1] ? `–${pr.tramos[i + 1].desdeSemana - 1}` : '+';
+      const hasta = pr.tramos[i + 1] ? `–${pr.tramos[i + 1].desdeSemana - 1}` : ' en adelante';
       const q = cantidadTxt(t.cantidad, vref);
       const actual = pr === proto && tramoHoy === t && semHoy != null;
-      return `<tr class="${actual ? 'actual' : ''}"><td>${esc(t.nombre || `Tramo ${i + 1}`)}${actual ? ' ◀' : ''}</td><td class="mono">sem ${t.desdeSemana}${hasta}</td><td class="mono"><b>${esc(q.base)}</b>${q.eq ? `<small class="muted"> = ${esc(q.eq)}</small>` : ''}</td></tr>`;
+      return `<tr class="${actual ? 'actual' : ''}"><td>${esc(t.nombre || `Tramo ${i + 1}`)}${actual ? ' (actual)' : ''}</td><td>sem ${t.desdeSemana}${hasta}</td><td><b>${esc(q.base)}</b>${q.eq ? `<br><span class="hint">${esc(q.eq)}</span>` : ''}</td></tr>`;
     }).join('');
-    return `${head}<table class="tabla"><tbody>${filas}</tbody></table>
-      <p class="hint">Desde ${fechaCorta(pr.effectiveFrom)}${c.ficha?.plan ? ' · la semana se cuenta desde el inicio de cada ciclo ON' : ' · la semana se cuenta desde esa fecha'}${semHoy != null && pr === proto ? ` · hoy: semana ${semHoy}` : ''}${pr.notas ? ` · ${esc(pr.notas)}` : ''}</p>`;
+    return `<table class="tabla"><tbody>${filas}</tbody></table><p class="hint">Vigente desde el ${fechaDM(pr.effectiveFrom, true)}${pr.notas ? ` · ${esc(pr.notas)}` : ''}</p>`;
   };
 
-  let estado = '';
-  if (e.fase === 'on') {
-    estado = e.sinPlan
-      ? `<p class="big">Día ${e.dia} de ON</p><p class="muted">Sin plan cargado: no se puede calcular la pausa.</p>`
-      : `<p class="big">Día ${e.dia} de ${e.maxDias}</p>
-         <div class="bar"><i class="${f.tono}" style="width:${(e.dia / e.maxDias) * 100}%"></i></div>
-         <p class="mono">${e.enVentana ? `Mínimo cumplido (${e.minDias} d). ` : ''}Pausa desde el ${fechaCorta(e.inicioPausa)} hasta el ${fechaCorta(sumarDias(e.finPausa, -1))}.</p>`;
-    estado += `<p class="hint">Inicio ${fechaCorta(e.ciclo.fecha)}${e.estimado ? ' (estimado)' : e.auto ? ' (automático)' : ''} · <button class="lnk-btn" data-a="inicio-editar" data-cid="${id}">corregir ✎</button></p>
-      ${e.ciclo.reiniciar === false && e.ciclo.fin ? `<p class="aviso ambar">⏹ Último día de aplicación: <b>${fechaCorta(sumarDias(e.ciclo.fin, -1))}</b>. Después, descanso de ${e.plan.pausaDias} d sin reinicio automático.</p>` : ''}
-      <div class="acts">${e.plan ? `<button class="btn" data-a="fin-vial" data-cid="${id}">⏸ Pausar / terminé el vial</button>` : ''}
-      ${e.plan && !e.virtual ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>` : ''}</div>`;
-  } else if (e.fase === 'pausa') {
-    estado = `<p class="big">Descanso · día ${e.diaPausa} de ${e.pausaDias}</p>
-      ${barraDescanso(e)}
-      <p class="mono">${e.ciclo.reiniciar === false || c.estado !== 'activo' || e.plan.repetir === false ? `Podés empezar de nuevo desde el <b>${fechaCorta(descanso(e).desdeRec)}</b>${descanso(e).min < descanso(e).rec ? ` (mínimo: ${fechaCorta(descanso(e).desdeMin)})` : ''}.` : `Arranca solo un ciclo nuevo el ${fechaCorta(e.finPausa)}.`} Faltan ${e.restantes} d.</p>
-      <div class="acts">${!e.virtual ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${e.ciclo.cycleId}">Avisos al Calendario</button>` : ''}
-      <button class="btn ghost" data-a="reanudar" data-cid="${id}">▶ Retomar ya</button></div>`;
-  } else {
-    estado = `${e.fase === 'pausa_terminada' ? `<p class="big ok">✓ Descanso completo · ya podés empezar</p>${barraDescanso(e)}<p class="mono">El descanso de ${e.plan.pausaDias} d terminó el ${fechaCorta(sumarDias(e.finPausa, -1))}${e.diasDesde ? ` (hace ${e.diasDesde} d)` : ''}.</p>` : `<p class="big">${e.fase === 'futuro' ? `Empieza el ${fechaCorta(e.inicio)}` : 'Sin ciclo en curso'}</p>`}
-      ${e.fase !== 'futuro' ? `<div class="acts"><button class="btn" data-a="ciclo-preview" data-cid="${id}">Empiezo hoy</button>
-      <label class="inline">u otra fecha <input type="date" id="fecha-inicio" value="${hoy}"></label>
-      <button class="btn ghost sm" data-a="ciclo-preview" data-cid="${id}" data-otra="1">Usar fecha</button></div>` : ''}`;
-  }
-
+  const vialTxt = vref
+    ? `Reconstituido el ${fechaDM(vref.fechaReconst)} · descarte ${fechaDM(vref.fechaDescarte)}`
+    : viales.some((v) => v.estado === 'en_uso') ? '<span class="crit">Vial en uso con descarte superado</span>' : 'Sin vial en uso';
   const sitiosHtml = Object.keys(sitios).length
-    ? `<ul class="sitios">${Object.entries(sitios).filter(([k]) => !hab.length || hab.includes(k)).map(([k, v]) => {
-        const last = uso[k];
-        return `<li><span>${esc(v)}</span><span class="mono muted">${last ? `hace ${diasEntre(last.slice(0, 10), hoy)} d` : 'sin uso'}</span></li>`;
-      }).join('')}</ul>${hab.length ? '' : '<p class="hint">Marcá tus sitios habituales en la edición para filtrar esta lista.</p>'}`
-    : '<p class="muted">Esta vía no usa sitios.</p>';
+    ? `<ul class="sitios">${Object.entries(sitios).filter(([k]) => !hab.length || hab.includes(k)).map(([k, v]) => `<li><span>${esc(v)}</span><span class="hint">${uso[k] ? `hace ${diasEntre(uso[k].slice(0, 10), hoy)} d` : 'sin uso'}</span></li>`).join('')}</ul>`
+    : '<p class="hint">Esta vía no usa sitios.</p>';
 
   return `
-    <a class="back" href="#compuestos">← Compuestos</a>
-    <h1 class="ttl">${dot(c.color)} ${esc(c.nombre)}</h1>
-    <p class="meta mono">${esc(viaLabel(c.via))}${c.codigoProveedor ? ` · ${esc(c.codigoProveedor)}` : ''} · ${estadoBadge(c.estado)} ${e.fase !== 'sin_ciclo' ? badge(f.txt, f.tono) : ''}${(c.tags || []).map((t) => ` <span class="tag">${esc(t)}</span>`).join('')}</p>
-    <div class="estado-sel">${Object.entries(ESTADOS_COMPUESTO).map(([k, v]) => `<button class="fbtn ${c.estado === k ? 'on' : ''}" data-a="comp-estado" data-cid="${id}" data-e="${k}">${v.label}</button>`).join('')}</div>
-    ${alertasCompuestoHtml(c)}
-    ${incomp.length ? `<div class="alerta-ficha">⛔ No combinar el mismo día con: ${incomp.map((x) => `<a href="#compuestos/${x.compoundId}">${esc(x.nombre)}</a>`).join(', ')}</div>` : ''}
-    ${avisosHtml(avisos)}
-    ${bloque('PROTOCOLO', protoBloque(proto) + (futuros.length ? `<div class="sub"><b>Programado:</b> ${futuros.map((p) => `desde ${fechaCorta(p.effectiveFrom)}`).join(', ')}</div>${futuros.map(protoBloque).join('')}` : '') + `
-      <div class="acts"><button class="btn ${proto ? 'ghost' : ''}" data-a="proto-form" data-cid="${id}">${proto ? 'Cambiar protocolo' : 'Definir protocolo'}</button>
-      ${proto ? `<button class="btn ghost danger sm" data-a="proto-cerrar" data-pid="${proto.protocolId}">Cerrar protocolo</button>` : ''}</div>
-      ${protos.length > 1 ? `<details class="sub"><summary class="muted">Historial (${protos.length})</summary>${protos.map((p) => `<div class="mono small">${fechaCorta(p.effectiveFrom)}${p.cerrado ? ` → ${fechaCorta(p.cerrado.fecha)}` : ''} · ${p.modo} · ${p.tramos.map((t) => cantidadTxt(t.cantidad, null).base).join(' → ')}</div>`).join('')}</details>` : ''}`)}
-    ${bloque('VIAL EN USO', `<div class="row vial-row">${vialesLineaHtml(S, id, hoy)}</div>
-      <p class="hint">Verde menos de 25 días · naranja 25–34 · rojo 35–54 · lila 55 o más (descartar).</p>
-      <div class="acts"><button class="btn ghost" data-a="vial-nuevo" data-cid="${id}">🧪 Nuevo vial / reconstitución</button></div>`)}
-    ${bloque('ESTADO DEL CICLO', estado)}
-    ${bloque('PLAN', `<p class="mono">${esc(planTxt(fi.plan))}</p>${fi.fuente ? `<p class="hint">Fuente: ${esc(fi.fuente)}</p>` : ''}`)}
-    ${bloque('RECONSTITUCIÓN', texto(fi.reconstitucion) + (ur ? `<div class="sub mono">Última: ${fechaCorta(ur.fechaReconst)} · ${ur.solventes.map((s) => `${fmtMl(s.mL)} mL ${s.tipo}`).join(' + ')} → ${fmtMg(ur.concentracionMgMl)} mg/mL · descarte ${fechaCorta(ur.fechaDescarte)}</div>` : ''))}
-    ${bloque('PRECAUCIONES AL RECONSTITUIR', texto(fi.precaucionesReconst))}
-    ${bloque('PRECAUCIONES AL USAR', texto(fi.precaucionesUso))}
-    ${bloque('SITIOS DE APLICACIÓN', sitiosHtml)}
-    ${bloque('STOCK', `<div class="stats">
-        <div><b>${fmtMg(stock.mgDisponible)}</b><span>mg disponibles</span></div>
-        <div><b>${stock.semanas == null ? '—' : stock.semanas.toFixed(1).replace('.', ',')}</b><span>semanas</span></div>
-        <div><b>${stock.fechaAgotamiento ? fechaCorta(stock.fechaAgotamiento) : '—'}</b><span>se agota</span></div>
-      </div><p class="hint">${stock.semanas == null ? esc(stock.motivo || '') : `${stock.nSellados} sellados + ${stock.nEnUso} en uso · consumo ${fmtMg(stock.mgSemana)} mg/semana`}${stock.nota ? ` · ${esc(stock.nota)}` : ''}</p>`)}
-    ${bloque(`EN ${year}`, `<div class="stats">
-        <div><b>${ra.ciclos}</b><span>ciclos</span></div>
-        <div><b>${ra.dosis}</b><span>dosis</span></div>
-        <div><b>${fmtMg(ra.mcgTotal / 1000)}</b><span>mg totales</span></div>
-      </div>`)}
-    ${bloque('VIALES', `<div class="stats">
-        <div><b>${cnt('sellado')}</b><span>sellados</span></div>
-        <div><b>${cnt('en_uso')}</b><span>en uso</span></div>
-        <div><b>${cnt('descartado')}</b><span>descartados</span></div>
-      </div><a class="lnk" href="#viales">Ir a viales →</a>`)}
-    ${historial.length ? bloque('HISTORIAL DE CICLOS', `<ul class="hist">${historial.map((h) => {
-        const fc = fechasCiclo(h);
-        return `<li class="mono">${fechaCorta(h.fecha)} → ${fc.inicioPausa ? fechaCorta(sumarDias(fc.inicioPausa, -1)) : 'en curso'}${h.fin ? ' (cerrado a mano)' : ''}<span class="muted"> · ${esc(planTxt(h.plan))}</span></li>`;
-      }).join('')}</ul>`) : ''}
-    ${c.notas ? bloque('NOTAS', texto(c.notas)) : ''}
-    <details class="card form-wrap"><summary>Editar ficha</summary>${formCompuesto(c, 'comp-guardar', S)}</details>`;
+    <a class="lnk" href="#compuestos">‹ Compuestos</a>
+    <h1>${esc(c.nombre)}</h1>
+    <p class="sub-acc">${esc(viaLabel(c.via))}${(c.tags || []).length ? ` · ${esc(c.tags.join(', '))}` : ''}</p>
+    ${av.incidencias.map((g) => `<div class="panel"><div class="pt ${g.nivel === 'rojo' ? '' : 'info'}">${g.nivel === 'rojo' ? '! ' : ''}Aviso del sistema · ${esc(g.causas.join(' · '))}</div>${g.detalle ? `<div class="ps">${esc(g.detalle)}</div>` : ''}<a class="pa chev" href="${g.accion.href}">${esc(g.accion.label)}</a></div>`).join('')}
+    ${av.novedades.map((n) => `<div class="panel"><div class="pt info">${esc(n.texto)}</div><div>${n.acciones.map((x) => `<button class="pa" data-a="${x.a}" data-cid="${esc(n.compoundId)}" data-key="${esc(n.key)}">${esc(x.label)}</button>`).join('')}</div></div>`).join('')}
+    ${principal}
+    <div class="list">
+      ${item({ t: 'Estado', r: ESTADO_TXT[c.estado], rCls: c.estado === 'activo' ? '' : 'dim', l2: proto ? 'Protocolo vigente · Cambiar estado' : 'Sin protocolo vigente · Cambiar estado', a: 'estado-sheet', data: { cid: id }, aria: `Estado ${ESTADO_TXT[c.estado]}. Cambiar estado` })}
+      ${item({ t: 'Modalidad', r: mo.label, rCls: mo.clave === 'sin' ? 'dim' : '', l2: esc(mo.l2), a: 'proto-form', data: { cid: id }, aria: `Modalidad ${mo.label}. Editar protocolo` })}
+      ${item({ t: e.fase === 'pausa' && c.estado !== 'activo' ? 'Fase indicada' : 'Fase', r: fz.label, rCls: fz.dim ? 'dim' : '', l2: [fz.l2, e.fase === 'on' && e.plan ? `descanso del ${fechaDM(e.inicioPausa)} al ${fechaDM(sumarDias(e.finPausa, -1))}` : ''].filter(Boolean).join(' · '), extra: e.fase === 'pausa' || e.fase === 'pausa_terminada' ? barraDescanso(e) : fz.pct != null ? barra(fz.pct) : '' })}
+      ${e.ciclo && e.fase !== 'futuro' ? item({ t: 'Inicio del ciclo', r: fechaDM(e.ciclo.fecha, true), rCls: 'dim', l2: `${e.estimado ? 'Fecha estimada · ' : e.auto ? 'Arrancó solo · ' : ''}Corregir fecha`, a: 'inicio-editar', data: { cid: id } }) : ''}
+      ${item({ t: 'Inventario', r: `${cnt('en_uso')} en uso`, rCls: vref ? '' : 'crit', l2: `${vialTxt} · ${cnt('sellado')} sellados · Ver viales`, href: `#viales/${encodeURIComponent(id)}` })}
+      ${e.ciclo && e.ciclo.reiniciar === false && e.ciclo.fin && e.fase === 'on' ? item({ t: 'Último día de aplicación', r: fechaDM(sumarDias(e.ciclo.fin, -1)), l2: `Después: ${e.plan.pausaDias} días de descanso, sin reinicio automático` }) : ''}
+    </div>
+    ${fi.alertas ? `<div class="nota-ficha"><b>Nota personal</b>${esc(fi.alertas)}</div>` : ''}
+    ${incomp.length ? `<div class="nota-ficha"><b>Regla personal</b>No combinar el mismo día con ${incomp.map((x) => `<a href="#compuestos/${encodeURIComponent(x.compoundId)}">${esc(x.nombre)}</a>`).join(', ')}.</div>` : ''}
+
+    <h2>Protocolo</h2>
+    ${proto ? protoDet(proto) : '<p class="hint">Sin protocolo vigente: la app no arma la agenda de este compuesto.</p>'}
+    ${futuros.length ? `<p class="hint"><b>Programado:</b> ${futuros.map((p) => `desde el ${fechaDM(p.effectiveFrom, true)}`).join(', ')}</p>` : ''}
+    <div class="acts"><button class="btn ghost" data-a="proto-form" data-cid="${esc(id)}">${proto ? 'Cambiar protocolo' : 'Definir protocolo'}</button>
+      ${proto ? `<button class="btn ghost danger" data-a="proto-cerrar" data-pid="${esc(proto.protocolId)}">Cerrar protocolo</button>` : ''}</div>
+
+    <h2>Más información</h2>
+    <div class="list">
+      <details class="item static"><summary>Plan del ciclo y fuente</summary><p>${esc(planTxt(fi.plan))}</p>${fi.fuente ? `<p class="hint">Fuente: ${esc(fi.fuente)}</p>` : ''}</details>
+      <details class="item static"><summary>Reconstitución</summary>${texto(fi.reconstitucion)}${ur ? `<p class="hint">Última: ${fechaDM(ur.fechaReconst, true)} · ${ur.solventes.map((x) => `${fmtMl(x.mL)} mL ${x.tipo}`).join(' + ')} → ${fmtMg(ur.concentracionMgMl)} mg/mL</p>` : ''}</details>
+      <details class="item static"><summary>Precauciones</summary><h3>Al reconstituir</h3>${texto(fi.precaucionesReconst)}<h3 style="margin-top:.75rem">Al usar</h3>${texto(fi.precaucionesUso)}</details>
+      <details class="item static"><summary>Sitios de aplicación</summary>${sitiosHtml}</details>
+      <details class="item static"><summary>Existencias</summary><p>${fmtMg(stock.mgDisponible)} mg disponibles · ${stock.semanas == null ? esc(stock.motivo || 'sin estimación') : `${stock.semanas.toFixed(1).replace('.', ',')} semanas · hasta el ${fechaDM(stock.fechaAgotamiento, true)}`}</p></details>
+      <details class="item static"><summary>Historial</summary>
+        <p class="hint">En ${year}: ${ra.ciclos} ciclos · ${ra.dosis} dosis registradas · ${cnt('descartado')} viales descartados</p>
+        ${historial.length ? `<ul class="hist">${historial.map((h) => { const fc = fechasCiclo(h); return `<li>${fechaDM(h.fecha, true)} → ${fc.inicioPausa ? fechaDM(sumarDias(fc.inicioPausa, -1), true) : 'en curso'}${h.fin ? ' · cerrado a mano' : ''}</li>`; }).join('')}</ul>` : '<p class="hint">Sin ciclos registrados.</p>'}
+        ${protos.length ? `<h3 style="margin-top:.75rem">Protocolos</h3><ul class="hist">${protos.map((p) => `<li>${fechaDM(p.effectiveFrom, true)}${p.cerrado ? ` → ${fechaDM(p.cerrado.fecha, true)}` : ''} · ${p.modo === 'demanda' ? 'a demanda' : 'agenda fija'} · ${p.tramos.map((t) => cantidadTxt(t.cantidad, null).base).join(' → ')}</li>`).join('')}</ul>` : ''}</details>
+      <details class="item static"><summary>Otras acciones</summary><div class="acts">
+        <button class="btn ghost" data-a="vial-nuevo" data-cid="${esc(id)}">Nuevo vial o reconstitución</button>
+        ${e.ciclo && !e.virtual && e.plan ? `<button class="btn ghost" data-a="ciclo-ics" data-cycle="${esc(e.ciclo.cycleId)}">Avisos de este ciclo al Calendario</button>` : ''}
+      </div></details>
+      <details class="item static"><summary>Editar ficha</summary>${formCompuesto(c, 'comp-guardar', S)}</details>
+    </div>`;
 }
 
 function previewCiclo(c, fecha) {
@@ -312,16 +317,16 @@ export const acciones = {
     if (e.fase !== 'on' || !e.plan) throw new Error('no hay un ciclo ON con plan');
     const enUso = Object.values(ctx.S.viales).filter((v) => v.compoundId === c.compoundId && v.estado === 'en_uso');
     const chip = (f, l) => `<button class="fbtn ${f === ctx.hoy ? 'on' : ''}" data-a="fin-chip" data-f="${f}">${l}</button>`;
-    ctx.modal(`<h2>⏸ PAUSAR / TERMINÉ EL VIAL · ${esc(c.nombre)}</h2>
+    ctx.modal(`<h2>Iniciar descanso · ${esc(c.nombre)}</h2>
       <form class="form" data-live="fin-prev" data-cid="${c.compoundId}">
         <label>Último día de aplicación<input type="date" name="ultimo" value="${ctx.hoy}" min="${e.ciclo.fecha}"></label>
         <div class="filtros">${chip(ctx.hoy, 'Hoy')}${chip(sumarDias(ctx.hoy, 1), 'Mañana')}${chip(sumarDias(ctx.hoy, 2), 'Pasado')}</div>
         ${enUso.length ? `<label class="chk"><input type="checkbox" name="agotado" value="1" checked>Marcar como agotado el vial en uso (reconstituido ${enUso.map((v) => fechaCorta(v.fechaReconst)).join(', ')}) <span class="muted">· si el último día es futuro, se marca ese día desde Viales</span></label>` : ''}
         <div class="cuenta" id="fin-prev">${previewFin(c, e, ctx.hoy, ctx.hoy)}</div>
         <div class="opciones">
-          ${c.estado === 'activo' && e.plan.repetir !== false ? `<button class="opcion" data-a="fin-pausar"><b>⏸ Pausar</b><span>Descanso y <b>vuelve sola</b> al terminarlo. Para seguir el protocolo como siempre.</span></button>` : ''}
-          <button class="opcion danger" data-a="fin-parar"><b>⏹ Parar el ciclo</b><span>Descanso y <b>no vuelve sola</b>. La barra se pone verde y te avisa cuando podés empezar. Para viajes o cortes.</span></button>
-          <button class="opcion" data-a="vial-nuevo" data-cid="${c.compoundId}"><b>🧪 Vial nuevo y sigo</b><span>Reconstituís otro vial; el ciclo sigue igual.</span></button>
+          ${c.estado === 'activo' && e.plan.repetir !== false ? `<button class="opcion" data-a="fin-pausar"><b>Iniciar descanso</b><span>Descanso y <b>vuelve sola</b> al terminarlo. Para seguir el protocolo como siempre.</span></button>` : ''}
+          <button class="opcion danger" data-a="fin-parar"><b>Terminar el ciclo</b><span>Descanso y <b>no vuelve sola</b>. La barra se pone verde y te avisa cuando podés empezar. Para viajes o cortes.</span></button>
+          <button class="opcion" data-a="vial-nuevo" data-cid="${c.compoundId}"><b>Preparar vial nuevo y seguir</b><span>Reconstituís otro vial; el ciclo sigue igual.</span></button>
         </div>
       </form>`);
   },
@@ -353,10 +358,20 @@ export const acciones = {
     ctx.toast(`${reiniciar ? `Pausa: vuelve sola el ${d ? fechaCorta(d.desdeRec) : '—'}` : `Ciclo parado. Descanso hasta el ${hasta}`}${form.elements.agotado?.checked && !agotar ? ' · marcá el vial agotado ese día' : ''}`);
   },
   'comp-filtro'(el, ctx) { ctx._filtroComp = el.dataset.f; ctx.render(); },
+  'estado-sheet'(el, ctx) {
+    const c = ctx.S.compuestos[el.dataset.cid];
+    const e = estadoCiclo(ctx.S, c.compoundId, ctx.hoy);
+    const desc = { activo: 'Entra en la agenda y en los ciclos.', pendiente: 'Comprado o planificado, todavía sin empezar.', detenido: 'Lo dejaste de usar. No entra en la agenda.', freezer: 'Guardado en el congelador para más adelante.', archivado: 'Fuera de las listas habituales.' };
+    ctx.modal(`<h2>Estado de ${esc(c.nombre)}</h2>
+      ${e.fase === 'on' ? `<p class="hint">Está en curso (día ${e.dia}). Pasarlo a Detenido, Congelador o Archivado cierra el ciclo hoy.</p>` : ''}
+      <div class="list sheet-list">${Object.keys(ESTADO_TXT).map((k) => item({ t: ESTADO_TXT[k], r: c.estado === k ? 'Actual' : '', l2: desc[k], a: c.estado === k ? 'cerrar-modal' : 'comp-estado', data: { cid: c.compoundId, e: k } })).join('')}</div>
+      <button class="btn ghost block" data-a="cerrar-modal">Cancelar</button>`);
+  },
   async 'comp-estado'(el, ctx) {
     const cid = el.dataset.cid, nuevo = el.dataset.e;
     await ctx.emit(...cambiarEstado(cid, nuevo, estadoCiclo(ctx.S, cid, ctx.hoy), ctx.hoy));
-    ctx.toast(`Estado: ${ESTADOS_COMPUESTO[nuevo].label}`);
+    ctx.cerrarModal();
+    ctx.toast(`Estado guardado: ${ESTADO_TXT[nuevo]}`);
   },
   async 'comp-estado-rapido'(el, ctx) {
     const c = ctx.S.compuestos[el.dataset.cid];

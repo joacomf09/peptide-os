@@ -1,31 +1,36 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="auto">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#080810">
+<meta name="theme-color" content="#F7F5EB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#202437" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-title" content="Peptide OS">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>PEPTIDE OS</title>
+<title>Peptide OS</title>
+<script>
+  // Tema antes de pintar: preferencia guardada (Sistema / Claro / Oscuro). Solo preferencia de UI.
+  try { var t = localStorage.getItem('pep_tema'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%23080810%22/%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%227%22 fill=%22%2300ffa3%22/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,700&family=Fraunces:opsz,wght@9..144,400&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%23185647%22/%3E%3Cpath d=%22M9 22V17M14 22V12M19 22V15M24 22V9%22 stroke=%22%23F7F5EB%22 stroke-width=%223%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <header id="top">
-  <a href="#hoy" class="brand">PEPTIDE<span>OS</span></a>
-  <a href="#eventos" id="err-badge" class="badge red" hidden></a>
-  <span id="ver" class="mono muted"></span>
-  <a href="#registrar" class="hbtn" aria-label="Registrar dosis">＋</a>
-  <a href="#ajustes" class="hbtn" aria-label="Ajustes">⚙</a>
+  <a href="#hoy" class="brand" aria-label="Peptide OS, ir a Hoy"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 15v-4M7.5 15V6M12 15V9M16 15V3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span>Peptide OS</span></a>
+  <span class="sp"></span>
+  <a href="#eventos" id="err-badge" hidden></a>
+  <button class="hbtn" id="btn-mas" data-a="menu-crear" aria-label="Crear: registrar, ingresar viales, nuevo compuesto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  <button class="hbtn" id="btn-menu" data-a="menu-app" aria-label="Más opciones: ajustes, respaldo, versión"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg></button>
 </header>
-<main id="main"><p class="muted">Cargando…</p></main>
-<nav id="tabs"></nav>
+<main id="main" aria-live="polite"><p class="estado-msg">Cargando registros…</p></main>
+<nav id="tabs" aria-label="Secciones"></nav>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
