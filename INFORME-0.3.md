@@ -71,7 +71,7 @@ Las capturas de cada pestaña en ambos temas, a 320 px y con texto al 200 %, est
 
 ## Discrepancias documentadas (no se cambió ninguna regla)
 
-1. **Compuesto pendiente en "A demanda"** (caso PT-141; en la demo, Épsilon). `aDemanda` incluye los compuestos *pendientes* con protocolo a demanda (`enAgenda`: activo o pendiente). Por eso aparecen en Hoy y en el detalle del calendario aunque el estado sea Pendiente. La fila ahora muestra "Estado: pendiente". **Decisión tuya:** ¿un pendiente debería quedar fuera de A demanda?
+1. **Compuesto pendiente en "A demanda"** (en la demo, Épsilon). `aDemanda` incluye los compuestos *pendientes* con protocolo a demanda (`enAgenda`: activo o pendiente). Por eso aparecen en Hoy y en el detalle del calendario aunque el estado sea Pendiente. La fila ahora muestra "Estado: pendiente". **Decisión tuya:** ¿un pendiente debería quedar fuera de A demanda?
 2. **El filtro "Todos" excluye Archivo.** Ya era así en la 0.2.7 y se mantiene. Ahora se aclara en pantalla.
 3. **"Sin existencias" con vial vencido:** un vial en uso con el descarte superado no cuenta como existencia (regla de `proyeccionStock`). El texto ahora lo explica.
 
