@@ -1,1 +1,1 @@
-{"version":"0.2.6","cambios":"Un solo botón ⏸ en Hoy y en la ficha: Pausar (vuelve sola), Parar el ciclo (no vuelve) o Vial nuevo"}
+{"version":"0.2.7","cambios":"Arreglos: estado y ciclo siempre coinciden, cerrar protocolo deja el compuesto DETENIDO, toast verde vacío"}

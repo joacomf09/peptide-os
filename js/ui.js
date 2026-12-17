@@ -37,7 +37,9 @@ export function toast(msg, tono = 'ok') {
   t.className = `toast show ${tono}`;
   t.textContent = msg;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+  // Se elimina del DOM al ocultarse: en iOS el toast "oculto" a veces quedaba pintado como un
+  // recuadro verde vacío (bug v0.2.6).
+  toastTimer = setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3200);
 }
 
 // Modal montado en body, fuera del contenedor que se redibuja.

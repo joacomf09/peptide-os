@@ -133,11 +133,12 @@ details.desc summary { margin: 4px 0 8px; cursor: pointer; }
 }
 .modal-box h2 { margin-top: 0; }
 .toast {
+  visibility: hidden;
   position: fixed; left: 50%; bottom: calc(70px + var(--safe-b)); transform: translate(-50%, 20px); opacity: 0;
   background: var(--green); color: #04140d; padding: 10px 16px; border-radius: 10px; font-weight: 600; z-index: 60;
   transition: .25s; pointer-events: none; max-width: 90vw; text-align: center;
 }
-.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); visibility: visible; }
 .toast.err { background: var(--red); color: #fff; }
 @media (min-width: 700px) { #modal { align-items: center; } .modal-box { border-radius: 16px; } }
 
@@ -267,7 +268,8 @@ input.w3 { width: 56px !important; }
 .bar.descanso { position: relative; height: 8px; overflow: visible; }
 .bar.descanso i:not(.marca) { border-radius: 4px; }
 .bar.descanso .marca { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--yellow); }
-.ok, .big.ok { color: var(--green); }
+.txt-ok, .big.ok { color: var(--green); }
+.toast.ok { color: #04140d; } /* el toast usa la clase tono 'ok': no heredar texto verde (bug del recuadro verde vacío) */
 .opciones { display: flex; flex-direction: column; gap: 8px; }
 .opcion { text-align: left; background: var(--card2); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 4px; min-height: 56px; }
 .opcion b { font-size: 16px; }

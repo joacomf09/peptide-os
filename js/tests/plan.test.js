@@ -242,3 +242,18 @@ test('plan · último día en el futuro (termina el jueves) y corrección del ú
   eq(P.estadoCiclo(S(), cid, '2026-12-16').fase, 'pausa', 'el último CYCLE_END manda');
   throws(() => E.finalizarCiclo(Object.values(S().ciclos)[0], { ultimoDia: '2026-11-01' }), 'antes del inicio');
 });
+
+test('plan · estado ↔ ciclo coherentes: detener cierra el ON; datos viejos se corrigen solos', () => {
+  const { S, push, cid } = setup();
+  // datos viejos: estado DETENIDO puesto sin cerrar el ciclo
+  push({ ...E.actualizarCompuesto(cid, { estado: 'detenido' }), ts: '2026-11-10T10:00:00+01:00' });
+  eq(P.estadoCiclo(S(), cid, '2026-11-12').fase, 'pausa', 'no puede seguir en ON');
+  eq(P.estadoCiclo(S(), cid, '2026-11-09').fase, 'on');
+  // camino nuevo: cambiarEstado cierra el ciclo con evento real
+  const t = setup();
+  E.cambiarEstado(t.cid, 'freezer', P.estadoCiclo(t.S(), t.cid, '2026-11-15'), '2026-11-15').forEach((e) => t.push(e));
+  eq(t.S().compuestos[t.cid].estado, 'freezer');
+  eq(P.estadoCiclo(t.S(), t.cid, '2026-11-16').fase, 'pausa');
+  eq(Object.values(t.S().ciclos)[0].fin, '2026-11-16');
+  eq(t.S().errores.length, 0);
+});

@@ -389,3 +389,15 @@ export function finalizarCiclo(ciclo, { ultimoDia, reiniciar = false, vialesAgot
   for (const vialId of vialesAgotados) evs.push(crearEvento('VIAL_DISCARD', { vialId, motivo: 'agotado', notas: `último día ${ultimoDia}` }));
   return evs;
 }
+
+// Cambio de estado coherente: pasar a detenido/freezer/archivado con un ciclo ON abierto lo cierra
+// hoy (último día = ayer si hoy ya no aplica, acá: hoy) sin reinicio. Devuelve la lista de eventos.
+export function cambiarEstado(compoundId, nuevo, estadoCicloActual, hoy) {
+  const evs = [];
+  const corta = ['detenido', 'freezer', 'archivado'].includes(nuevo);
+  if (corta && estadoCicloActual?.fase === 'on' && estadoCicloActual.ciclo && estadoCicloActual.plan) {
+    evs.push(...finalizarCiclo(estadoCicloActual.ciclo, { ultimoDia: hoy, reiniciar: false, motivo: `estado ${nuevo}` }));
+  }
+  evs.push(crearEvento('COMPOUND_UPDATE', { compoundId, estado: nuevo }));
+  return evs;
+}

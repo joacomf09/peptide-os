@@ -61,7 +61,7 @@ function tarjeta(S, hoy, c) {
   } else if (e.fase === 'futuro') {
     linea = `${badge('PRÓXIMO', 'muted')} <span class="mono">empieza el ${fechaCorta(e.inicio)} (en ${e.empiezaEn} d)</span>`;
   } else if (e.fase === 'pausa_terminada') {
-    linea = `${badge('✓ DESCANSO COMPLETO', 'green')} <span class="mono ok">ya podés empezar</span>`;
+    linea = `${badge('✓ DESCANSO COMPLETO', 'green')} <span class="mono txt-ok">ya podés empezar</span>`;
     barra = barraDescanso(e);
     boton = `<button class="pp play" data-a="reanudar" data-cid="${c.compoundId}" aria-label="Empezar ciclo">▶</button>`;
   } else if (c.ficha?.plan) {

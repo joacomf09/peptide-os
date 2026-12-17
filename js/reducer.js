@@ -77,6 +77,7 @@ function aplicar(S, ev, voids) {
       const c = S.compuestos[p.compoundId];
       if (!c) return 'compuesto inexistente';
       const { compoundId, ficha, ...campos } = p;
+      if (campos.estado && campos.estado !== c.estado) c.estadoDesde = ev.ts.slice(0, 10);
       Object.assign(c, campos);
       if (ficha) c.ficha = { ...(c.ficha || {}), ...ficha };
       return;

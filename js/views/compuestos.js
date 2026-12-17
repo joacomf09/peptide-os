@@ -1,6 +1,6 @@
 // views/compuestos.js — biblioteca personal + ficha (overview) de cada compuesto + ciclos.
 import { VIAS, UNIDADES, ESTADOS_COMPUESTO, DIAS_CORTOS, sitiosDeVia } from '../engine.js';
-import { definirCompuesto, actualizarCompuesto, normalizarFicha, iniciarCiclo, cerrarCiclo, sumarDias, definirProtocolo, cerrarProtocolo, finalizarCiclo } from '../events.js';
+import { definirCompuesto, actualizarCompuesto, normalizarFicha, iniciarCiclo, cerrarCiclo, sumarDias, definirProtocolo, cerrarProtocolo, finalizarCiclo, cambiarEstado } from '../events.js';
 import { protocoloVigente, protocolosDe, proyeccionStock, usosSemana, incompatibles, alertasTodas, semanaEnCurso, tramoPara } from '../agenda.js';
 import { estadoBadge, alertasCompuestoHtml, cantidadTxt, vialDeReferencia, vialesLineaHtml } from './comun.js';
 import { descanso, estadoCiclo, alertas, resumenAnual, ultimaReconstitucion, fechasCiclo, ciclosDe, icsCiclo, diasEntre } from '../plan.js';
@@ -354,13 +354,14 @@ export const acciones = {
   },
   'comp-filtro'(el, ctx) { ctx._filtroComp = el.dataset.f; ctx.render(); },
   async 'comp-estado'(el, ctx) {
-    await ctx.emit(actualizarCompuesto(el.dataset.cid, { estado: el.dataset.e }));
-    ctx.toast(`Estado: ${ESTADOS_COMPUESTO[el.dataset.e].label}`);
+    const cid = el.dataset.cid, nuevo = el.dataset.e;
+    await ctx.emit(...cambiarEstado(cid, nuevo, estadoCiclo(ctx.S, cid, ctx.hoy), ctx.hoy));
+    ctx.toast(`Estado: ${ESTADOS_COMPUESTO[nuevo].label}`);
   },
   async 'comp-estado-rapido'(el, ctx) {
     const c = ctx.S.compuestos[el.dataset.cid];
     const sig = c.estado === 'activo' ? 'freezer' : 'activo';
-    await ctx.emit(actualizarCompuesto(c.compoundId, { estado: sig }));
+    await ctx.emit(...cambiarEstado(c.compoundId, sig, estadoCiclo(ctx.S, c.compoundId, ctx.hoy), ctx.hoy));
     ctx.toast(`${c.nombre}: ${ESTADOS_COMPUESTO[sig].label}`);
   },
   'proto-form'(el, ctx) {
@@ -408,8 +409,11 @@ export const acciones = {
   },
   async 'proto-cerrar'(el, ctx) {
     if (el.dataset.ok !== '1') { el.dataset.ok = '1'; el.textContent = 'Tocá de nuevo para cerrar'; setTimeout(() => { el.dataset.ok = ''; el.textContent = 'Cerrar protocolo'; }, 4000); return; }
-    await ctx.emit(cerrarProtocolo(el.dataset.pid, { fecha: ctx.hoy, motivo: 'cerrado a mano' }));
-    ctx.toast('Protocolo cerrado desde hoy');
+    // Cerrar el protocolo = dejar de usar el compuesto: también lo pasa a DETENIDO y cierra el ciclo.
+    const pr = ctx.S.protocolos[el.dataset.pid];
+    await ctx.emit(cerrarProtocolo(el.dataset.pid, { fecha: ctx.hoy, motivo: 'cerrado a mano' }),
+      ...cambiarEstado(pr.compoundId, 'detenido', estadoCiclo(ctx.S, pr.compoundId, ctx.hoy), ctx.hoy));
+    ctx.toast('Protocolo cerrado · compuesto DETENIDO');
   },
   async 'comp-nuevo'(el, ctx) {
     const form = el.closest('form');

@@ -62,6 +62,12 @@ export function cicloVigente(S, compoundId, hoy) {
       if (desde > hoy) return c; // arranque futuro según el protocolo
     } else return null;
   }
+  // Coherencia estado ↔ ciclo: un compuesto detenido/freezer/archivado no puede seguir en ON.
+  // Si quedó un ciclo abierto (datos viejos), se considera cerrado el día del cambio de estado.
+  if (['detenido', 'freezer', 'archivado'].includes(comp?.estado) && !c.fin && c.plan) {
+    const corte = comp.estadoDesde && comp.estadoDesde > c.fecha ? comp.estadoDesde : sumarDias(c.fecha, 1);
+    if (corte <= sumarDias(c.fecha, c.plan.onDiasMax ?? c.plan.onDias)) c = { ...c, fin: corte, reiniciar: false };
+  }
   // Si el ciclo vigente ya terminó y hay uno real programado más adelante (p. ej. el usuario corrió
   // el inicio a mañana), se muestra ese como próximo en vez de inventar un ciclo automático.
   const proxReal = (desdeFecha) => lista.find((x) => x.fecha > desdeFecha && x.fecha > hoy);
